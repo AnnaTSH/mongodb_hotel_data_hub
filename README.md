@@ -51,3 +51,15 @@ Loads `properties` and `room_categories`, then each source into `raw_pms_reserva
 `raw_channel_bookings` and `raw_rates`, with one record per delivery in `ingestion_batches` and
 rejected records in `raw_rejects`. Safe to run twice: the second run inserts nothing and changes nothing.
 Raw documents expire after `INGEST_TTL_DAYS` (default 90).
+
+## Build canonical reservations (M3)
+
+```bash
+npm run normalise                   # raw -> reservations (about 2-3 s on the default dataset)
+npm run explain                     # saves explain("executionStats") summaries to docs/explain/
+```
+
+Takes the latest version of every PMS reservation, matches it to the channel booking (by confirmation
+number, else by a strict fallback rule), maps vocabularies and writes one document per reservation to
+`reservations`, with `lineage` and `dq.flags`. Safe to run twice: the second run modifies nothing.
+Matching rules and trade-offs: [docs/decisions.md](docs/decisions.md) D15-D19.

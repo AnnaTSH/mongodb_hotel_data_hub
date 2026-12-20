@@ -51,6 +51,7 @@ This project is also my way of learning both properly, so:
 - `npm run generate -- --seed 42` — create simulated source data
 - `npm run ingest` — load sources into raw collections
 - `npm run normalise` — build canonical reservations
+- `npm run explain` — save explain("executionStats") summaries to docs/explain/
 - `npm run metrics` — build daily_metrics and pickup_snapshots
 - `npm run dq` — run data-quality checks
 - `npm run serve` — start the API

@@ -21,43 +21,90 @@
 - **Trade-off:** slower and needs Docker, but aggregation and index behaviour is exactly what this project is about, and mocks would hide it.
 
 ## D5. Generator builds a clean "truth" first, then derives sources and injects defects
-- **Decision:** `buildWorld` creates clean reservations (with a capacity ledger so rooms are never oversold). PMS, channel and rates payloads are derived from it; defects are injected into the *deliveries*, never the truth. `defects.json` lists every injected id.
+
+- **Decision:** `buildWorld` creates clean reservations (with a capacity ledger so rooms are never oversold). PMS, channel and rates payloads are derived from it; defects are injected into the _deliveries_, never the truth. `defects.json` lists every injected id.
 - **Trade-off:** more code than corrupting data inline, but (a) with defects OFF the data is provably consistent, (b) M7 can compare "what DQ found" against "what was injected", (c) each defect has its own RNG stream, so enabling one never changes the base data.
 
 ## D6. Own seeded PRNG (mulberry32), fixed "as-of" date
+
 - **Decision:** ~20 lines in `rng.ts` instead of a dependency; `Math.random()` and `new Date()` are never used. "Now" is `--as-of` (default 2026-12-20).
 - **Trade-off:** statistical quality is "good enough for simulation", not cryptographic. Byte-identical output across machines and days.
 
 ## D7. Sources are NDJSON envelopes `{batchDate, payload}`
+
 - **Decision:** one file per source, one delivery per line. `batchDate` is when the payload was delivered (not part of the source payload). Duplicates, out-of-order and late data are therefore just lines. Ingest (M2) groups by `batchDate`; M5 replays history day by day by the same field. The first batch is a backfill for anything older than the history start.
 - **Trade-off:** 75k PMS lines (~47 MB) at default scale, but streaming-friendly and diff-friendly. Rates are NDJSON too, not CSV.
 
 ## D8. Channel feed: two small additions and one interpretation of the spec
+
 - **`hotelCode`** was added to channel payloads. SPEC 4.2 has no property field, yet the fallback matching rule needs a property. Mapping lives in `reference.json`.
 - **`modifiedAt`** was added so the channel feed has an update timestamp for cancellations.
 - **`totalPrice.amount`** = room nights only, **tax included**, as a decimal. The SPEC example (435.00 for 3 x 145.00 net) contradicts its own prose ("including tax"); the prose was followed. Extras are not in the channel total, so reconciliation compares PMS room net + tax with it.
 - No-show: the channel says `no_show`; the PMS says `Canceled` (it has no no-show state). Both count as cancelled for metrics.
 
-## D9. Bad records are *extra* corrupted copies
+## D9. Bad records are _extra_ corrupted copies
+
 - **Decision:** missing fields / wrong types are injected as additional deliveries next to the clean original, not by corrupting the only copy.
 - **Trade-off:** realistic enough ("a faulty re-send") and ingest rejects can be tested without destroying truth, so canonical data stays recoverable with defects ON. A truly lost record is modelled separately by the orphan defects.
 
 ## D10. Raw document shape and payload hash
+
 - **Decision:** raw docs are `{sourceId, payload, _ingest:{source, batchId, batchDate, ingestedAt, payloadHash}}`. `payload` is stored exactly as received. `payloadHash` is sha256 of the payload with keys sorted recursively.
 - **Trade-off:** one extra nesting level (`payload.x` in queries) in exchange for never mixing source fields with our metadata. Hashing sorted JSON means a source that merely reorders keys is not treated as a new version.
 
 ## D11. Idempotent ingest = upsert with `$setOnInsert`, and immutable batch records
+
 - **Decision:** each record is an `updateOne` upsert filtered on (`source`, `sourceId`, `payloadHash`) with only `$setOnInsert`. `upsertedCount` = inserted, `matchedCount` = duplicates. `ingestion_batches` has one doc per (source, batchDate), `_id = "<source>:<batchDate>"`, written with `$setOnInsert` too.
-- **Trade-off:** a re-run changes nothing, not even `ingestedAt`, so "first delivery wins" and the DB stays byte-identical. The cost is that a re-run is visible only in the command output, not as a new DB document; batch counts describe the first load of that batch. A redelivered identical payload is counted as a duplicate in the *later* batch but not stored twice. If a crash interrupts a batch, the re-run inserts the rest but the batch doc keeps the counts from its first (interrupted) write; acceptable for a simulated pipeline.
+- **Trade-off:** a re-run changes nothing, not even `ingestedAt`, so "first delivery wins" and the DB stays byte-identical. The cost is that a re-run is visible only in the command output, not as a new DB document; batch counts describe the first load of that batch. A redelivered identical payload is counted as a duplicate in the _later_ batch but not stored twice. If a crash interrupts a batch, the re-run inserts the rest but the batch doc keeps the counts from its first (interrupted) write; acceptable for a simulated pipeline.
 
 ## D12. Rejects go to their own collection `raw_rejects`
+
 - **Decision:** records failing the minimal check (or unparseable lines) are upserted into `raw_rejects` with `reason`, the payload (or raw line), and `batchId`. Unique on (`source`, `batchId`, `payloadHash`), with the same TTL as raw.
 - **Trade-off:** a separate collection (rather than an array on the batch doc) keeps batch docs small and rejects queryable and indexable, and avoids the 16 MB document limit if a source goes wrong.
 
 ## D13. Validation at ingest is deliberately minimal and tolerant
+
 - **Decision:** reject only what is structurally unusable (missing key/id, wrong types, bad dates, unknown PMS state). Unknown extra fields, the renamed `categoryId`, new `loyaltyTier` and a missing `pmsConfirmationNumber` are accepted.
-- **Trade-off:** schema drift and missing links are data-quality findings (M7), not ingest failures, so raw keeps everything we can still interpret. The risk is that a *new* kind of bad data passes ingest and surfaces later, which is the job of the DQ checks.
+- **Trade-off:** schema drift and missing links are data-quality findings (M7), not ingest failures, so raw keeps everything we can still interpret. The risk is that a _new_ kind of bad data passes ingest and surfaces later, which is the job of the DQ checks.
 
 ## D14. Compose publishes MongoDB on host port 27018
+
 - **Decision:** `27018:27017`, and `MONGO_URI` defaults to `localhost:27018`.
 - **Why:** a native `mongod` was already listening on `localhost:27017` on the dev machine, so the driver silently connected to that instead of the container. A non-default port removes the ambiguity for anyone with a local MongoDB.
+
+## D15. Normalise is a hybrid: aggregation for "latest version", TypeScript for matching and mapping; `bulkWrite`, not `$merge`
+
+- **Decision:** two aggregations pick the latest version per source id (PMS by `payload.updatedUtc`, channel by the parsed `modifiedAt`). Matching, vocabulary mapping and building the document are pure TypeScript functions (`src/normalise/canonical.ts`). Output is written with `bulkWrite` of `replaceOne` upserts by `_id`.
+- **Trade-off:** the fallback match needs candidate sets and "exactly one, no competitors" logic, which is unreadable as one pipeline and cannot be unit-tested without a database. In memory it is 36k rows (about 2-3 s end to end). `$merge` would keep everything server-side and scale beyond memory, but it cannot express this rule; it stays the plan for M4 metrics, where the work _is_ an aggregation. If data grew 100x, the matching would move to per-property or per-month slices.
+- **Idempotency:** the document is a pure function of raw. `updatedAt` is the newest source timestamp, never `now()`, so `replaceOne` with identical content is a no-op (`modifiedCount` 0). Proven by a test and on the full dataset (0 inserted, 0 modified, 36,290 unchanged).
+- Reservations are never deleted by normalise. If raw expires (TTL) the canonical document stays; rebuilding from raw only updates what raw still has.
+
+## D16. Latest version: sort by the index, group with `$last`
+
+- **PMS:** `$sort {sourceId, payload.updatedUtc}` then `$group {_id: sourceId, $last}`, backed by index `idx_latest_version`. MongoDB turns this into a DISTINCT_SCAN: 36,290 keys examined for 72,548 raw docs (`docs/explain/m3-normalise.md`). ISO-8601 strings with a fixed `Z` sort chronologically, so no date conversion is needed.
+- **Channel:** timestamps carry local offsets (`+01:00`), so string order is wrong (a test proves it). `$dateFromString` converts to an instant first; that computed sort key cannot use an index, so it is a collection scan (about 150 ms for 30k docs). Accepted: adding a stored UTC field to raw would break "payload exactly as received" (D10).
+- Out-of-order delivery and late cancellations therefore resolve by the source's own update time, not arrival order.
+
+## D17. Matching rules PMS <-> channel
+
+1. **Primary:** channel `pmsConfirmationNumber` equals PMS `number`.
+2. **Fallback, only when the number is missing:** same property (channel `hotelCode` -> property), same check-in and check-out, same room category (channel `roomType` -> category), same channel, and room price within the tolerance (0.5%, same as the DQ reconciliation). Matched only if **exactly one** PMS reservation fits and no other booking competes for it; otherwise left unmatched.
+3. **A number that is present but unknown is not retried** with the fallback: it is an orphan. (Safer: a typo should not silently attach to a similar stay.)
+4. The fallback adds "same channel" to the SPEC list of attributes. It costs nothing and removes most ambiguity (a Booking.com and an Expedia stay on the same dates are different bookings).
+
+- **Trade-off:** a missing-number booking whose price is beyond tolerance is left unmatched (flagged on the PMS side, `pms_missing_in_channel`) rather than guessed. On seed 42: 1,443 fallback matches, 43 no-candidate and 26 ambiguous among the keyless real bookings. Loosening the price tolerance would match more but risks wrong links; a wrong link is worse than a flagged gap.
+- **Orphans:** PMS-only bookings are still reservations (flag `pms_missing_in_channel`). Channel-only bookings are **not** canonical (nothing to attach to); they are derivable as "raw channel bookings whose `bookingRef` is not in `reservations.keys.channelRef`" and reported in the command output. M7's completeness check should compute them the same way, so no extra collection is needed.
+
+## D18. Source of truth per field, and `dq.flags`
+
+- PMS is authoritative for status, dates, money and guests (richer, and it receives the late cancellation). The channel contributes `keys.channelRef` and is cross-checked. Disagreements are recorded, never silently resolved: `channel_price_beyond_tolerance`, `channel_status_mismatch`, `booked_at_mismatch`, `channel_matched_by_fallback`, `no_show`, `pms_missing_in_channel`, plus `unknown_room_category`, `unknown_channel`, `unknown_property`, `unknown_item_type`, `nights_mismatch`.
+- `lineage` = `pmsBatchId`, `channelBatchId` (null when unmatched), `schemaVersion` (2 when the payload carries the renamed `categoryId`, read from the payload, not the drift date) and `matchedBy`.
+- `keys.channelRef` is **omitted**, not `null`, when unmatched: a sparse unique index still indexes `null`, so a null would make a second unmatched reservation violate uniqueness.
+- Time is UTC throughout: `bookedAt` is the PMS `createdUtc`, and the channel's local-offset `bookedAt` is converted and only used as a cross-check. `leadTimeDays` is a UTC calendar-day difference, so a booking made just after local midnight (previous day in UTC) is consistent.
+
+## D19. `reservations` indexes
+
+- `idx_property_checkin_status` `{propertyId, checkIn, status}`: equality, then sort/range, then status. Status is last because it is low-cardinality and optional: one scan returns rows already sorted by `checkIn`; with status in front, "all statuses" queries could not use it. Cost: a status filter is applied inside the index scan, not used to skip ranges.
+- `uniq_channel_ref` unique + sparse on `keys.channelRef`: one reservation per channel booking, lookup by booking reference.
+- `idx_confirmed_by_checkin` partial (`status: "confirmed"`) as in SPEC 5.3: the planner picks it for confirmed queries (151 of 36k docs on seed 42).
+- **Open point for M4:** "rooms sold" counts confirmed, started **and** processed. A partial index on `confirmed` alone only helps future stays. If M4 needs the full sold set, change the partial filter to `status: {$in: [...]}` (check support on the target MongoDB version) or drop it.

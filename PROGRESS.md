@@ -1,84 +1,92 @@
 # PROGRESS
 
 Living log. SPEC.md stays the source of truth; this file records what was built, what was decided,
-and what later milestones must pick up. Full trade-offs are in [docs/decisions.md](docs/decisions.md) (D1-D14).
+and what later milestones must pick up. Full trade-offs are in [docs/decisions.md](docs/decisions.md) (D1-D19).
 
-_Last updated: 2026-12-20, after M2._
+_Last updated: 2026-12-20, after M3._
 
 ## Status
 
-| Milestone | State | Evidence |
-|---|---|---|
-| M0 Scaffold | Done | lint, typecheck, tests green; smoke test pings MongoDB |
-| M1 Generator | Done | same seed gives byte-identical files (diff + test); defect summary printed |
-| M2 Ingest | Done | second run inserts 0 and changes no document (test + full dataset) |
-| M3 Normalise | Not started | |
-| M4 Metrics | Not started | learning checkpoint: user writes the first pipeline draft |
-| M5 Pickup | Not started | learning checkpoint: user writes the first draft |
-| M6 API | Not started | |
-| M7 Data quality | Not started | |
-| M8 Docs and Metabase | Not started | |
+| Milestone            | State       | Evidence                                                                                                 |
+| -------------------- | ----------- | -------------------------------------------------------------------------------------------------------- |
+| M0 Scaffold          | Done        | lint, typecheck, tests green; smoke test pings MongoDB                                                   |
+| M1 Generator         | Done        | same seed gives byte-identical files (diff + test); defect summary printed                               |
+| M2 Ingest            | Done        | second run inserts 0 and changes no document (test + full dataset)                                       |
+| M3 Normalise         | Done        | 35 tests; seed 42: 36,290 reservations, 0 invalid, second run 0 modified; answer key matched (see below) |
+| M4 Metrics           | Not started | learning checkpoint: user writes the first pipeline draft                                                |
+| M5 Pickup            | Not started | learning checkpoint: user writes the first draft                                                         |
+| M6 API               | Not started |                                                                                                          |
+| M7 Data quality      | Not started |                                                                                                          |
+| M8 Docs and Metabase | Not started |                                                                                                          |
 
-Checks at last run: `npm run lint`, `npm run typecheck` clean; 38 tests pass (4 files).
+Checks at last run: `npm run lint`, `npm run typecheck` clean; 73 tests pass (5 files).
 
 ## What exists
 
 - **Tooling:** TypeScript strict (ESM, `noUncheckedIndexedAccess`), ESLint (`no-explicit-any` as error), Prettier, Vitest against real MongoDB, Zod-validated config, pino logger.
 - **Generator** (`src/generator/`): seeded PRNG, clean "truth" world, three source builders, ten switchable defects, `defects.json` manifest. Default scale: 36,290 reservations, about 2 s.
 - **Ingest** (`src/ingest/`, `src/db/indexes.ts`): raw collections, immutable batch docs, rejects collection, reference data, indexes in code. Full dataset: about 4 s.
-- **Commands working:** `npm run generate`, `npm run ingest`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`.
-- **Commands not yet built:** `normalise`, `metrics`, `dq`, `serve`, `demo` (listed in CLAUDE.md).
-- **Collections that exist:** `properties`, `room_categories`, `raw_pms_reservations`, `raw_channel_bookings`, `raw_rates`, `raw_rejects`, `ingestion_batches`.
+- **Normalise** (`src/normalise/`): `canonical.ts` (pure mapping, matching, build), `normalise.ts` (aggregations + bulkWrite), `cli.ts`. Full dataset about 2-3 s.
+- **Commands working:** `npm run generate`, `npm run ingest`, `npm run normalise`, `npm run explain`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`.
+- **Commands not yet built:** `metrics`, `dq`, `serve`, `demo` (listed in CLAUDE.md).
+- **Collections that exist:** `properties`, `room_categories`, `raw_pms_reservations`, `raw_channel_bookings`, `raw_rates`, `raw_rejects`, `ingestion_batches`, `reservations`.
 
 ## Decisions made (summary; see docs/decisions.md)
 
-| # | Decision |
-|---|---|
-| D1 | Node `engines >=22`, `.nvmrc` 24 (dev machine runs 26) |
-| D2 | Official driver, no Mongoose |
-| D3 | Zod-validated typed config; default `API_KEY=change-me` |
-| D4 | Tests hit a real MongoDB, one throw-away database per test file |
-| D5 | Generator builds clean truth, derives sources, injects defects afterwards; per-defect RNG streams |
-| D6 | Own mulberry32 PRNG; fixed `--as-of` date (2026-12-20), never `new Date()` |
-| D7 | Sources are NDJSON envelopes `{batchDate, payload}` |
-| D8 | Channel feed gets `hotelCode` and `modifiedAt`; `totalPrice` = room nights, tax included; no-show is `Canceled` in PMS |
-| D9 | Bad records are extra corrupted copies next to a clean original |
-| D10 | Raw doc = `{sourceId, payload, _ingest{...}}`; hash of key-sorted JSON |
-| D11 | Ingest = upsert with `$setOnInsert`; batch docs immutable (first load only) |
-| D12 | Rejects in their own collection `raw_rejects` |
-| D13 | Ingest validation minimal and tolerant; drift is a DQ finding |
-| D14 | Compose publishes MongoDB on host port **27018** |
+| #   | Decision                                                                                                                                        |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Node `engines >=22`, `.nvmrc` 24 (dev machine runs 26)                                                                                          |
+| D2  | Official driver, no Mongoose                                                                                                                    |
+| D3  | Zod-validated typed config; default `API_KEY=change-me`                                                                                         |
+| D4  | Tests hit a real MongoDB, one throw-away database per test file                                                                                 |
+| D5  | Generator builds clean truth, derives sources, injects defects afterwards; per-defect RNG streams                                               |
+| D6  | Own mulberry32 PRNG; fixed `--as-of` date (2026-12-20), never `new Date()`                                                                      |
+| D7  | Sources are NDJSON envelopes `{batchDate, payload}`                                                                                             |
+| D8  | Channel feed gets `hotelCode` and `modifiedAt`; `totalPrice` = room nights, tax included; no-show is `Canceled` in PMS                          |
+| D9  | Bad records are extra corrupted copies next to a clean original                                                                                 |
+| D10 | Raw doc = `{sourceId, payload, _ingest{...}}`; hash of key-sorted JSON                                                                          |
+| D11 | Ingest = upsert with `$setOnInsert`; batch docs immutable (first load only)                                                                     |
+| D12 | Rejects in their own collection `raw_rejects`                                                                                                   |
+| D13 | Ingest validation minimal and tolerant; drift is a DQ finding                                                                                   |
+| D14 | Compose publishes MongoDB on host port **27018**                                                                                                |
+| D15 | Normalise = aggregation for latest version + pure TS for matching; `bulkWrite` replaceOne, not `$merge`; `updatedAt` from source, never `now()` |
+| D16 | Latest PMS version via index-backed `$sort`+`$group $last` (DISTINCT_SCAN); channel via `$dateFromString` (collscan)                            |
+| D17 | Match by number; fallback only if number missing and exactly one candidate (property, dates, category, channel, price within 0.5%)              |
+| D18 | PMS authoritative; disagreements become `dq.flags`; `channelRef` omitted (not null) when unmatched                                              |
+| D19 | `reservations` indexes and field order; partial `confirmed` index open point for M4                                                             |
 
 ## Left over for later milestones
 
-### M3 Normalise
-- **Latest version per PMS reservation:** pick by `payload.updatedUtc`; out-of-order and duplicate versions are in raw on purpose. Add the supporting index on `raw_pms_reservations` (for example `sourceId` + `payload.updatedUtc`) with the query that needs it; none exists yet.
-- **Matching rules (document them):** primary key is `pmsConfirmationNumber` = PMS `number`. Fallback when missing: `hotelCode` -> property (mapping in `reference.json` / `properties.code`), same check-in and check-out, room category via `channelRoomTypes`, price within tolerance. Fallback can be ambiguous (many same-date, same-category bookings); decide the rule (suggest: match only if exactly one candidate, else flag).
-- **Orphans:** channel-only orphans have a price about 1.35x so they should not fall-back match; PMS-only orphans must not break the canonical build. Both directions go to `dq.flags`.
-- **Vocabulary:** `Canceled`/`cancelled`/`no_show` -> `cancelled`; `Booking.com`/`booking_com` -> `booking_com`; channel `roomType` -> category; PMS `roomCategoryId` **or** renamed `categoryId`.
-- **Money:** channel total is gross room nights only (no extras); convert to net minor units and compare with PMS room net + tax. Floats exist only in the simulated channel/rates sources.
-- **Time:** channel `bookedAt` has a local offset; convert to UTC. The timezone defect puts some bookings just after local midnight (previous day in UTC); `leadTimeDays` must use UTC consistently.
-- **Late and amended data:** late cancellation (PMS only) must win by `updatedUtc` even though it arrives after the stay; amendments add extras in later versions.
-- **Lineage:** `lineage.schemaVersion` should reflect the drift (1 before `driftDate`, 2 after); drift date is in `defects.json` `schemaDrift.details`.
-- Add the SPEC 5.3 `reservations` indexes in code, then save `explain` summaries to `docs/explain/` (the folder does not exist yet).
+### M3 results (seed 42, all defects) and what later milestones inherit
+
+- 36,290 reservations (= truth), 5,550 cancelled (= truth), every one with lineage; 0 invalid raw docs; 0 negative lead times.
+- Matched: 23,525 by number, 1,443 by fallback. Channel bookings left unmatched: 450 = 381 injected channel-only orphans + 69 keyless bookings that are beyond price tolerance or ambiguous.
+- Flags: 744 `channel_price_beyond_tolerance` (of 798 injected; the other 54 sit in unmatched bookings and are only visible from the PMS side as `pms_missing_in_channel`), 419 `pms_missing_in_channel` (350 injected + 69 above), 446 `no_show`, 0 `booked_at_mismatch`.
+- **M7:** channel-only orphans are not in `reservations`; compute them as raw channel `bookingRef`s absent from `reservations.keys.channelRef`. `channel_status_mismatch` is 0 on the final state because late cancellations do arrive in PMS eventually; a freshness-style "cancel not yet received" check would need the batch dates.
+- **M4:** reservations have `nightly[]` (room net per night) and `status`; "rooms sold" needs confirmed + started + processed, but the SPEC partial index covers only `confirmed` (D19 open point). Cancelled reservations keep their nightly rows, so filter on status.
+- Not tested at scale beyond the default dataset; normalise holds the latest versions in memory (about 36k + 25k docs).
 
 ### M4 / M5 (learning checkpoints)
+
 - Per CLAUDE.md: give goal, input/output shape and hints; the user writes the first draft of the pipelines.
 - Occupancy denominator: use `room_categories.roomsAvailable` (inventory) and/or `raw_rates.roomsAvailable`; pick one definition and state it in `docs/metrics.md`.
 - Stay dates still maturing get `null`, not `0`.
 - Pickup replay: reservations carry `createdUtc` and cancel time, and every delivery has a `batchDate`, so history can be replayed day by day. The first batch (history start) is a backfill of older bookings.
 
 ### M6 API
+
 - Refuse to start with the default `API_KEY=change-me` outside dev (D3).
 - Cursor/range pagination only; Express 5, Zod validation, consistent error shape.
 
 ### M7 Data quality
+
 - `defects.json` is the answer key: compare DQ findings with injected ids, per defect.
 - Freshness gap: source and date are in the manifest. Raw duplicate rate: from `ingestion_batches` (`duplicates / received`). Reject rate: `raw_rejects`.
 - Reconciliation tolerance is 0.5%; the generator injects mismatches both within and beyond it (`beyondTolerance` ids in the manifest).
 - Acceptance: defects ON shows the expected warnings, defects OFF passes everything (the generator guarantees clean data and the capacity ledger prevents over-100% occupancy).
 
 ### M8 Docs and Metabase
+
 - `npm run demo` must use a fresh database. It is the one place a drop is allowed and it must be clearly named. Ingesting a different seed into an existing database **mixes data**.
 - Quick start must mention port 27018 and that Docker Desktop was installed with `brew install --cask docker` (needs a password).
 - Document the measured performance numbers (generate about 2 s, ingest about 4 s; the metrics target is under 30 s).
