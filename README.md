@@ -10,7 +10,7 @@ See [SPEC.md](SPEC.md) for the full specification. All data is simulated.
 nvm use            # Node >=22, .nvmrc pins 24
 npm install
 cp .env.example .env
-docker compose up -d
+docker compose up -d     # MongoDB on localhost:27018
 npm test
 ```
 
@@ -39,3 +39,15 @@ Output (same seed gives byte-identical files):
 | `defects.json` | manifest: what was injected, with ids |
 
 Defect keys: `duplicates, outOfOrder, lateCancel, priceMismatch, orphans, missingRef, badRecords, schemaDrift, freshnessGap, timezone`.
+
+## Ingest into raw collections (M2)
+
+```bash
+npm run generate -- --seed 42
+npm run ingest                      # reads data/seed-42 (or --seed N / --in <dir>)
+```
+
+Loads `properties` and `room_categories`, then each source into `raw_pms_reservations`,
+`raw_channel_bookings` and `raw_rates`, with one record per delivery in `ingestion_batches` and
+rejected records in `raw_rejects`. Safe to run twice: the second run inserts nothing and changes nothing.
+Raw documents expire after `INGEST_TTL_DAYS` (default 90).

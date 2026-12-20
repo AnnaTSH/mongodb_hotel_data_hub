@@ -41,3 +41,23 @@
 ## D9. Bad records are *extra* corrupted copies
 - **Decision:** missing fields / wrong types are injected as additional deliveries next to the clean original, not by corrupting the only copy.
 - **Trade-off:** realistic enough ("a faulty re-send") and ingest rejects can be tested without destroying truth, so canonical data stays recoverable with defects ON. A truly lost record is modelled separately by the orphan defects.
+
+## D10. Raw document shape and payload hash
+- **Decision:** raw docs are `{sourceId, payload, _ingest:{source, batchId, batchDate, ingestedAt, payloadHash}}`. `payload` is stored exactly as received. `payloadHash` is sha256 of the payload with keys sorted recursively.
+- **Trade-off:** one extra nesting level (`payload.x` in queries) in exchange for never mixing source fields with our metadata. Hashing sorted JSON means a source that merely reorders keys is not treated as a new version.
+
+## D11. Idempotent ingest = upsert with `$setOnInsert`, and immutable batch records
+- **Decision:** each record is an `updateOne` upsert filtered on (`source`, `sourceId`, `payloadHash`) with only `$setOnInsert`. `upsertedCount` = inserted, `matchedCount` = duplicates. `ingestion_batches` has one doc per (source, batchDate), `_id = "<source>:<batchDate>"`, written with `$setOnInsert` too.
+- **Trade-off:** a re-run changes nothing, not even `ingestedAt`, so "first delivery wins" and the DB stays byte-identical. The cost is that a re-run is visible only in the command output, not as a new DB document; batch counts describe the first load of that batch. A redelivered identical payload is counted as a duplicate in the *later* batch but not stored twice. If a crash interrupts a batch, the re-run inserts the rest but the batch doc keeps the counts from its first (interrupted) write; acceptable for a simulated pipeline.
+
+## D12. Rejects go to their own collection `raw_rejects`
+- **Decision:** records failing the minimal check (or unparseable lines) are upserted into `raw_rejects` with `reason`, the payload (or raw line), and `batchId`. Unique on (`source`, `batchId`, `payloadHash`), with the same TTL as raw.
+- **Trade-off:** a separate collection (rather than an array on the batch doc) keeps batch docs small and rejects queryable and indexable, and avoids the 16 MB document limit if a source goes wrong.
+
+## D13. Validation at ingest is deliberately minimal and tolerant
+- **Decision:** reject only what is structurally unusable (missing key/id, wrong types, bad dates, unknown PMS state). Unknown extra fields, the renamed `categoryId`, new `loyaltyTier` and a missing `pmsConfirmationNumber` are accepted.
+- **Trade-off:** schema drift and missing links are data-quality findings (M7), not ingest failures, so raw keeps everything we can still interpret. The risk is that a *new* kind of bad data passes ingest and surfaces later, which is the job of the DQ checks.
+
+## D14. Compose publishes MongoDB on host port 27018
+- **Decision:** `27018:27017`, and `MONGO_URI` defaults to `localhost:27018`.
+- **Why:** a native `mongod` was already listening on `localhost:27017` on the dev machine, so the driver silently connected to that instead of the container. A non-default port removes the ambiguity for anyone with a local MongoDB.
