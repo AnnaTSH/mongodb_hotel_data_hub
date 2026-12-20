@@ -12,7 +12,9 @@
     "test": "vitest run",
     "format": "prettier --write .",
     "generate": "tsx src/generator/cli.ts",
-    "ingest": "tsx src/ingest/cli.ts"
+    "ingest": "tsx src/ingest/cli.ts",
+    "normalise": "tsx src/normalise/cli.ts",
+    "explain": "tsx src/db/explain.ts"
   },
   "dependencies": {
     "dotenv": "^18.0.10",

@@ -45,10 +45,36 @@ export async function ensureIndexes(db: Db, opts: { ingestTtlDays: number }): Pr
     await ensureTtlIndex(db, name, '_ingest.ingestedAt', 'ttl_ingested_at', ttl);
   }
 
+  // Serves normalise: latest PMS version per reservation ($sort sourceId, updatedUtc then $group $last).
+  await db
+    .collection('raw_pms_reservations')
+    .createIndex({ sourceId: 1, 'payload.updatedUtc': 1 }, { name: 'idx_latest_version' });
+
   // Serves the reject upsert (same bad payload in the same batch is stored once).
   await db
     .collection('raw_rejects')
     .createIndex({ source: 1, batchId: 1, payloadHash: 1 }, { name: 'uniq_reject', unique: true });
   // Serves reject retention, same policy as raw.
   await ensureTtlIndex(db, 'raw_rejects', 'rejectedAt', 'ttl_rejected_at', ttl);
+
+  const reservations = db.collection('reservations');
+  // Serves "reservations of a property by check-in range, optionally by status" (API list, metrics).
+  // Order: equality (propertyId) -> sort/range (checkIn) -> status last, so one index scan returns
+  // results already sorted by checkIn and filters status inside the index (see D18).
+  await reservations.createIndex(
+    { propertyId: 1, checkIn: 1, status: 1 },
+    { name: 'idx_property_checkin_status' },
+  );
+  // Serves lookup by channel booking reference and guarantees one reservation per booking.
+  // Sparse: reservations without a channel booking omit the field (never null) and are skipped.
+  await reservations.createIndex(
+    { 'keys.channelRef': 1 },
+    { name: 'uniq_channel_ref', unique: true, sparse: true },
+  );
+  // Serves the metrics scan over sold stays (SPEC 5.3: partial on confirmed). Small: cancelled and
+  // already-finished stays are not in it.
+  await reservations.createIndex(
+    { propertyId: 1, checkIn: 1 },
+    { name: 'idx_confirmed_by_checkin', partialFilterExpression: { status: 'confirmed' } },
+  );
 }
