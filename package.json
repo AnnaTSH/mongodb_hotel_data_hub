@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "format": "prettier --write .",
-    "generate": "tsx src/generator/cli.ts"
+    "generate": "tsx src/generator/cli.ts",
+    "ingest": "tsx src/ingest/cli.ts"
   },
   "dependencies": {
     "dotenv": "^18.0.10",

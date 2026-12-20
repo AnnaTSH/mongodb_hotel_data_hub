@@ -1,0 +1,54 @@
+import type { Db } from 'mongodb';
+import { MongoServerError } from 'mongodb';
+
+export const RAW_COLLECTIONS = [
+  'raw_pms_reservations',
+  'raw_channel_bookings',
+  'raw_rates',
+] as const;
+
+/** Create an index; if only the TTL changed (IndexOptionsConflict), update it in place with collMod. */
+async function ensureTtlIndex(
+  db: Db,
+  collection: string,
+  field: string,
+  name: string,
+  seconds: number,
+) {
+  try {
+    await db
+      .collection(collection)
+      .createIndex({ [field]: 1 }, { name, expireAfterSeconds: seconds });
+  } catch (err) {
+    if (err instanceof MongoServerError && (err.code === 85 || err.code === 86)) {
+      await db.command({ collMod: collection, index: { name, expireAfterSeconds: seconds } });
+    } else {
+      throw err;
+    }
+  }
+}
+
+/** Idempotent: safe to call on every command start. */
+export async function ensureIndexes(db: Db, opts: { ingestTtlDays: number }): Promise<void> {
+  const ttl = opts.ingestTtlDays * 86_400;
+
+  for (const name of RAW_COLLECTIONS) {
+    // Serves the idempotent ingest upsert (find "have we stored this exact payload?") and
+    // guarantees no duplicate (source, sourceId, payloadHash) can ever exist.
+    await db
+      .collection(name)
+      .createIndex(
+        { '_ingest.source': 1, sourceId: 1, '_ingest.payloadHash': 1 },
+        { name: 'uniq_source_id_hash', unique: true },
+      );
+    // Serves raw retention: MongoDB deletes raw docs `ingestTtlDays` after ingestion.
+    await ensureTtlIndex(db, name, '_ingest.ingestedAt', 'ttl_ingested_at', ttl);
+  }
+
+  // Serves the reject upsert (same bad payload in the same batch is stored once).
+  await db
+    .collection('raw_rejects')
+    .createIndex({ source: 1, batchId: 1, payloadHash: 1 }, { name: 'uniq_reject', unique: true });
+  // Serves reject retention, same policy as raw.
+  await ensureTtlIndex(db, 'raw_rejects', 'rejectedAt', 'ttl_rejected_at', ttl);
+}
