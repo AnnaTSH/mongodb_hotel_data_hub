@@ -2,9 +2,12 @@ import 'dotenv/config';
 import { z } from 'zod';
 
 const EnvSchema = z.object({
-  MONGO_URI: z.string().min(1).default('mongodb://localhost:27017'),
+  MONGO_URI: z.string().min(1).default('mongodb://localhost:27018'),
   MONGO_DB: z.string().min(1).default('hotel_hub'),
   API_KEY: z.string().min(1).default('change-me'),
+  // Raw documents expire this many days after ingestion (SPEC 5.3). Canonical data is rebuilt from raw,
+  // so keep this longer than your rebuild window.
+  INGEST_TTL_DAYS: z.coerce.number().int().positive().default(90),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 
