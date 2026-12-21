@@ -71,10 +71,25 @@ export async function ensureIndexes(db: Db, opts: { ingestTtlDays: number }): Pr
     { 'keys.channelRef': 1 },
     { name: 'uniq_channel_ref', unique: true, sparse: true },
   );
-  // Serves the metrics scan over sold stays (SPEC 5.3: partial on confirmed). Small: cancelled and
-  // already-finished stays are not in it.
+  // Serves the metrics scan over sold stays (SPEC 5.3, widened in D20): partial on every status that
+  // counts as "rooms sold", so cancelled stays are not in it. Replaces the confirmed-only version.
+  await reservations.dropIndex('idx_confirmed_by_checkin').catch((err: unknown) => {
+    // IndexNotFound (27) is the normal case after the first run; anything else is a real error.
+    if (!(err instanceof MongoServerError && err.code === 27)) throw err;
+  });
   await reservations.createIndex(
     { propertyId: 1, checkIn: 1 },
-    { name: 'idx_confirmed_by_checkin', partialFilterExpression: { status: 'confirmed' } },
+    {
+      name: 'idx_sold_by_checkin',
+      partialFilterExpression: { status: { $in: ['confirmed', 'started', 'processed'] } },
+    },
   );
+
+  // Serves the unique $merge target key and API reads "metrics of a property by date range, per channel".
+  await db
+    .collection('daily_metrics')
+    .createIndex(
+      { propertyId: 1, stayDate: 1, channel: 1 },
+      { name: 'uniq_property_date_channel', unique: true },
+    );
 }

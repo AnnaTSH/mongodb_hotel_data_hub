@@ -108,3 +108,12 @@
 - `uniq_channel_ref` unique + sparse on `keys.channelRef`: one reservation per channel booking, lookup by booking reference.
 - `idx_confirmed_by_checkin` partial (`status: "confirmed"`) as in SPEC 5.3: the planner picks it for confirmed queries (151 of 36k docs on seed 42).
 - **Open point for M4:** "rooms sold" counts confirmed, started **and** processed. A partial index on `confirmed` alone only helps future stays. If M4 needs the full sold set, change the partial filter to `status: {$in: [...]}` (check support on the target MongoDB version) or drop it.
+
+## D20. M4 metric definitions and the sold-stays index
+
+- **Inventory denominator:** `room_categories.roomsAvailable` summed per property (static). Alternative: `raw_rates.roomsAvailable` per day and category, which would allow day-specific closures but needs a rates-to-stay-date join and is itself a source with defects. Trade-off: we cannot model out-of-order rooms; acceptable because the simulator has constant inventory.
+- **Grain:** one `daily_metrics` doc per (property, stayDate, channel) plus a `channel: "all"` row. Channel rows use the property inventory as denominator, so channel occupancies add up to the total. Trade-off: the `all` row is redundant (derivable), but it spares API and Metabase from re-aggregating, and ADR is not additive across channels.
+- **Maturing:** stay dates within 7 days of `asOf` (`MATURING_DAYS`) get `adr`/`revpar` = `null`, because late cancellations can still arrive. `adr` is also `null` when `roomsSold = 0`. Counts (`roomsSold`, `roomNet`) stay numeric and carry `maturing: true`.
+- **Money:** `adr` and `revpar` are rounded integer cents.
+- **Index:** `idx_confirmed_by_checkin` (confirmed only) is replaced by `idx_sold_by_checkin`, partial on `status in [confirmed, started, processed]`, so the metrics scan can use it for past stays too. The old index is dropped by name on startup (an index, not a collection).
+- **Cancellation rate** has a different grain (booking date, not stay date), so it lives outside `daily_metrics` (see the `$facet` query).
