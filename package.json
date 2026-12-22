@@ -18,7 +18,8 @@
     "metrics": "tsx src/metrics/cli.ts",
     "pickup": "tsx src/pickup/cli.ts",
     "dq": "tsx src/dq/cli.ts",
-    "serve": "tsx src/api/server.ts"
+    "serve": "tsx src/api/server.ts",
+    "demo": "tsx src/demo/cli.ts"
   },
   "dependencies": {
     "dotenv": "^18.0.10",

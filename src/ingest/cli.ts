@@ -1,25 +1,15 @@
-import { createReadStream, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { loadConfig } from '../config.js';
 import { connect } from '../db.js';
 import { ensureIndexes } from '../db/indexes.js';
 import { logger } from '../logger.js';
-import { ingestReference, ingestSource, type SourceSummary } from './ingest.js';
-import type { SourceName } from './schemas.js';
+import { ingestDirectory } from './directory.js';
 
 const Args = z.object({
   seed: z.coerce.number().int().nonnegative().default(42),
   in: z.string().optional(),
 });
-
-const FILES: Record<SourceName, string> = {
-  pms: 'pms_reservations.ndjson',
-  channel: 'channel_bookings.ndjson',
-  rates: 'rates.ndjson',
-};
 
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: { seed: { type: 'string' }, in: { type: 'string' } } });
@@ -31,22 +21,9 @@ async function main(): Promise<void> {
   const { db, close } = await connect();
   try {
     await ensureIndexes(db, { ingestTtlDays: cfg.INGEST_TTL_DAYS });
-    const ref = await ingestReference(
-      db,
-      JSON.parse(readFileSync(join(dir, 'reference.json'), 'utf8')),
-    );
+    const { reference: ref, sources: summaries } = await ingestDirectory(db, dir);
     log.info(ref, 'reference data loaded');
-
-    const summaries: SourceSummary[] = [];
-    for (const source of ['pms', 'channel', 'rates'] as const) {
-      const lines = createInterface({
-        input: createReadStream(join(dir, FILES[source])),
-        crlfDelay: Infinity,
-      });
-      const summary = await ingestSource(db, source, lines);
-      log.info(summary, 'source ingested');
-      summaries.push(summary);
-    }
+    for (const s of summaries) log.info(s, 'source ingested');
 
     console.log(`\nIngest into ${cfg.MONGO_DB} from ${dir}`);
     console.log(
