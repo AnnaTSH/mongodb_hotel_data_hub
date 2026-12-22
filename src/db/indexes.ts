@@ -92,4 +92,13 @@ export async function ensureIndexes(db: Db, opts: { ingestTtlDays: number }): Pr
       { propertyId: 1, stayDate: 1, channel: 1 },
       { name: 'uniq_property_date_channel', unique: true },
     );
+
+  // Serves the unique $merge target key and "pickup for a property over a stay-date range, across snapshot dates"
+  // (equality on property, range on stay date, then the snapshot dates we compare).
+  await db
+    .collection('pickup_snapshots')
+    .createIndex(
+      { propertyId: 1, stayDate: 1, snapshotDate: 1 },
+      { name: 'uniq_property_stay_snapshot', unique: true },
+    );
 }

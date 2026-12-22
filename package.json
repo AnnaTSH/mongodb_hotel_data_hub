@@ -15,7 +15,8 @@
     "ingest": "tsx src/ingest/cli.ts",
     "normalise": "tsx src/normalise/cli.ts",
     "explain": "tsx src/db/explain.ts",
-    "metrics": "tsx src/metrics/cli.ts"
+    "metrics": "tsx src/metrics/cli.ts",
+    "pickup": "tsx src/pickup/cli.ts"
   },
   "dependencies": {
     "dotenv": "^18.0.10",
