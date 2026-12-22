@@ -5,6 +5,8 @@ import { connect } from '../db.js';
 import { ensureIndexes } from './indexes.js';
 import { breakdownsPipeline, channelMixPipeline } from '../metrics/breakdowns.js';
 import { dailyMetricsPipeline } from '../metrics/dailyMetrics.js';
+import { pickupPipeline } from '../pickup/pickup.js';
+import { pickupSnapshotPipeline } from '../pickup/snapshots.js';
 import { latestChannelPipeline, latestPmsPipeline } from '../normalise/normalise.js';
 
 // Dev tool: runs explain("executionStats") for each hot query and saves a short summary
@@ -170,6 +172,46 @@ const METRIC_QUERIES: Query[] = [
   },
 ];
 
+const SNAP = new Date('2026-12-20T00:00:00Z');
+const PICKUP_QUERIES: Query[] = [
+  {
+    name: 'pickup: build one snapshot day (match + unwind + group + $densify), 90-day horizon',
+    serves:
+      'reservations (no index starts with bookedAt/checkIn alone, see docs/explain/m5-pickup.md)',
+    run: (db) =>
+      db
+        .collection('reservations')
+        .aggregate(pickupSnapshotPipeline(SNAP, 90), { allowDiskUse: true })
+        .explain('executionStats'),
+  },
+  {
+    name: 'pickup: pickup(7) of one property, 30 stay dates',
+    serves: 'pickup_snapshots.uniq_property_stay_snapshot',
+    run: (db) =>
+      db
+        .collection('pickup_snapshots')
+        .aggregate(
+          pickupPipeline({
+            propertyId: 'prop_bcn_01',
+            from: new Date('2027-01-01T00:00:00Z'),
+            to: new Date('2027-01-30T00:00:00Z'),
+            snapshotDate: SNAP,
+            days: 7,
+          }),
+        )
+        .explain('executionStats'),
+  },
+  {
+    name: 'pickup: pace of one stay date across snapshots',
+    serves: 'pickup_snapshots.uniq_property_stay_snapshot',
+    run: find(
+      'pickup_snapshots',
+      { propertyId: 'prop_bcn_01', stayDate: new Date('2027-01-10T00:00:00Z') },
+      { snapshotDate: 1 },
+    ),
+  },
+];
+
 async function writeExplain(
   db: Db,
   file: string,
@@ -215,6 +257,13 @@ async function main(): Promise<void> {
       'm4-metrics.md',
       'explain("executionStats"): metrics',
       METRIC_QUERIES,
+      cfg.MONGO_DB,
+    );
+    await writeExplain(
+      db,
+      'm5-pickup.md',
+      'explain("executionStats"): pickup',
+      PICKUP_QUERIES,
       cfg.MONGO_DB,
     );
   } finally {

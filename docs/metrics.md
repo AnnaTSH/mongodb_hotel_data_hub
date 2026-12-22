@@ -63,3 +63,13 @@ stay numeric because they are what is on the books today. `asOf` is a parameter 
 - Hand-computed fixture in [test/metrics.test.ts](../test/metrics.test.ts) (values in the file header).
 - On seed 42: sum of `all` rows = sum of channel rows = rooms and revenue computed straight from `reservations`
   (87,004 nights, 1,215,635,001 cents); no occupancy above 1; a second run gives an identical collection hash.
+
+## Pickup (M5)
+
+- **On the books** for stay date X at snapshot S = sold room-nights for X from reservations booked on or before S and not cancelled on or before S. Revenue = room net in integer cents (extras excluded, like `daily_metrics`).
+- **Pickup(N)** at snapshot S for stay date X = on the books at S minus on the books at S - N days (rooms and revenue). Negative when cancellations outweigh new bookings. `null` when the baseline has no row for X.
+- **Horizon:** 90 days (`--horizon`). Snapshot S covers stay dates S .. S + 89 (tonight included).
+- **Build:** `npm run pickup -- [--from] [--to] [--horizon]` (default: the 30 days ending at asOf). Pipeline: `src/pickup/snapshots.ts`; read: `src/pickup/pickup.ts` (`readPickup`, for `/metrics/pickup` in M6).
+- **Operators:** `$match`, `$unwind`, `$project`, `$unionWith`, `$group`, `$densify`, `$dateDiff`, `$merge` (build); `$match` with `$in`, `$group` + `$cond`, `$sort` (read).
+- **Measured (seed 42):** 30 snapshot days, 8,100 rows (3 properties x 90 days x 30), **1.3 s**. Explain: [docs/explain/m5-pickup.md](explain/m5-pickup.md): reading pickup for 30 stay dates of one property examines 60 docs through `uniq_property_stay_snapshot`; the pace of one stay date reads 30 keys for 30 rows.
+- **Verification:** hand-computed fixture in [test/pickup.test.ts](../test/pickup.test.ts); on seed 42 the snapshot of the last day equals `daily_metrics` for all 270 stay dates, every stay date in the horizon has 30 snapshots, and a second run gives an identical collection hash.

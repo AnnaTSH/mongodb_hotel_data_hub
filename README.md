@@ -75,3 +75,15 @@ occupancy, ADR, RevPAR, a 7-day ADR average and a running revenue total. Stay da
 ADR/RevPAR because late cancellations can still arrive. Safe to run twice: the second run changes nothing.
 Distributions, cancellation rate and channel mix are functions in `src/metrics/breakdowns.ts` (used by the API in M6).
 Definitions and measured numbers: [docs/metrics.md](docs/metrics.md); trade-offs: D20-D21.
+
+## Build pickup snapshots (M5)
+
+```bash
+npm run pickup                      # replays the last 30 days of snapshots (about 1.3 s on the default dataset)
+npm run pickup -- --from 2026-11-01 --to 2026-12-20 --horizon 90
+```
+
+Writes one `pickup_snapshots` document per property, snapshot day and stay date (90 days ahead): rooms and room revenue
+on the books at the end of that day, reconstructed from `reservations`. Safe to run twice: the second run changes nothing.
+The read side (`readPickup`: on the books today minus N days ago, `null` when unknown) is in `src/pickup/pickup.ts` and
+backs `/metrics/pickup` in M6. Trade-offs: D22; definitions: [docs/metrics.md](docs/metrics.md).

@@ -1,9 +1,9 @@
 # PROGRESS
 
 Living log. SPEC.md stays the source of truth; this file records what was built, what was decided,
-and what later milestones must pick up. Full trade-offs are in [docs/decisions.md](docs/decisions.md) (D1-D21).
+and what later milestones must pick up. Full trade-offs are in [docs/decisions.md](docs/decisions.md) (D1-D22).
 
-_Last updated: 2026-12-22, after M4._
+_Last updated: 2026-12-22, after M5._
 
 ## Status
 
@@ -14,12 +14,12 @@ _Last updated: 2026-12-22, after M4._
 | M2 Ingest            | Done        | second run inserts 0 and changes no document (test + full dataset)                                                   |
 | M3 Normalise         | Done        | 35 tests; seed 42: 36,290 reservations, 0 invalid, second run 0 modified; answer key matched (see below)             |
 | M4 Metrics           | Done        | seed 42: 5,551 rows in 0.7 s; totals equal reservations (87,004 nights); fixture hand-computed; rerun hash identical |
-| M5 Pickup            | Not started | learning checkpoint: user writes the first draft                                                                     |
+| M5 Pickup            | Done        | seed 42: 8,100 snapshot rows in 1.3 s; last snapshot = daily_metrics (270 days, 0 diffs); rerun hash identical       |
 | M6 API               | Not started |                                                                                                                      |
 | M7 Data quality      | Not started |                                                                                                                      |
 | M8 Docs and Metabase | Not started |                                                                                                                      |
 
-Checks at last run: `npm run lint`, `npm run typecheck` clean; 91 tests pass (6 files).
+Checks at last run: `npm run lint`, `npm run typecheck` clean; 104 tests pass (7 files).
 
 ## What exists
 
@@ -28,9 +28,10 @@ Checks at last run: `npm run lint`, `npm run typecheck` clean; 91 tests pass (6 
 - **Ingest** (`src/ingest/`, `src/db/indexes.ts`): raw collections, immutable batch docs, rejects collection, reference data, indexes in code. Full dataset: about 4 s.
 - **Normalise** (`src/normalise/`): `canonical.ts` (pure mapping, matching, build), `normalise.ts` (aggregations + bulkWrite), `cli.ts`. Full dataset about 2-3 s.
 - **Metrics** (`src/metrics/`): `dailyMetrics.ts` (pipeline + `$merge`, user wrote draft 1), `breakdowns.ts` (`$facet`/`$bucket`, channel mix), `types.ts`. Definitions: docs/metrics.md.
-- **Commands working:** `npm run generate`, `npm run ingest`, `npm run normalise`, `npm run metrics`, `npm run explain`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`.
+- **Pickup** (`src/pickup/`): `snapshots.ts` (per-day pipeline + `$merge`), `pickup.ts` (`readPickup`), `types.ts`, `cli.ts`. At the user's request ("do everything needed") Claude wrote both first drafts; the learning checkpoint was waived for M5.
+- **Commands working:** `npm run generate`, `npm run ingest`, `npm run normalise`, `npm run metrics`, `npm run pickup`, `npm run explain`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`.
 - **Commands not yet built:** `dq`, `serve`, `demo` (listed in CLAUDE.md).
-- **Collections that exist:** `properties`, `room_categories`, `raw_pms_reservations`, `raw_channel_bookings`, `raw_rates`, `raw_rejects`, `ingestion_batches`, `reservations`, `daily_metrics`.
+- **Collections that exist:** `properties`, `room_categories`, `raw_pms_reservations`, `raw_channel_bookings`, `raw_rates`, `raw_rejects`, `ingestion_batches`, `reservations`, `daily_metrics`, `pickup_snapshots`.
 
 ## Decisions made (summary; see docs/decisions.md)
 
@@ -57,6 +58,7 @@ Checks at last run: `npm run lint`, `npm run typecheck` clean; 91 tests pass (6 
 | D19 | `reservations` indexes and field order; partial `confirmed` index open point for M4                                                             |
 | D20 | M4 definitions: static inventory denominator, `all` row, maturing = 7 days, partial index widened to sold statuses                              |
 | D21 | `$group` fan-out instead of `$facet`; stale-row removal; range window; partial index does not speed the full rebuild                            |
+| D22 | Pickup reconstructed from `reservations`; cancel time = `updatedAt`; zero rows via `$densify`; null for unknown baseline                        |
 
 ## Left over for later milestones
 
@@ -76,10 +78,12 @@ Checks at last run: `npm run lint`, `npm run typecheck` clean; 91 tests pass (6 
 - `daily_metrics` has no row for days without sales; the API should not read a missing day as 0.
 - Rebuild assumes one writer (D21).
 
-### M5 (learning checkpoint)
+### M5 results and what later milestones inherit
 
-- Per CLAUDE.md: give goal, input/output shape and hints; the user writes the first draft of the pipelines.
-- Pickup replay: reservations carry `createdUtc` and cancel time, and every delivery has a `batchDate`, so history can be replayed day by day. The first batch (history start) is a backfill of older bookings.
+- `readPickup(db, {propertyId?, from, to, snapshotDate, days})` returns `PickupRow[]`, ready for `/metrics/pickup` (M6). Without `propertyId` it cannot use the index prefix; the API should default or require it.
+- Cancel time is `updatedAt` (D22), an approximation. A freshness-style "cancel not yet received" check (M7) still needs batch dates.
+- The replay is reconstructed, so it shows pace as it truly was, not what we knew on the day.
+- Rebuild assumes one writer (D21). No index serves the per-day build (collscan, 39 ms); fine at this size.
 
 ### M6 API
 

@@ -6,8 +6,8 @@ about as many keys/docs as it returns.
 
 | Query                                                                 | Index used                  | nReturned | keys examined | docs examined |  ms |
 | --------------------------------------------------------------------- | --------------------------- | --------: | ------------: | ------------: | --: |
-| normalise: latest PMS version per reservation                         | idx_latest_version          |     36290 |         36290 |         36290 | 101 |
-| normalise: latest channel version per booking                         | COLLSCAN                    |     30025 |             0 |         30025 | 127 |
-| reservations of one property, check-in in a month, sorted by check-in | idx_property_checkin_status |      1184 |          1184 |          1184 |   1 |
-| same, only confirmed                                                  | idx_sold_by_checkin         |       151 |           151 |           151 |   0 |
+| normalise: latest PMS version per reservation                         | idx_latest_version          |     36290 |         36290 |         36290 | 601 |
+| normalise: latest channel version per booking                         | COLLSCAN                    |     30025 |             0 |         30025 | 368 |
+| reservations of one property, check-in in a month, sorted by check-in | idx_property_checkin_status |      1184 |          1184 |          1184 |   3 |
+| same, only confirmed                                                  | idx_sold_by_checkin         |       151 |           151 |           151 |   2 |
 | one reservation by channel booking reference                          | uniq_channel_ref            |         1 |             1 |             1 |   0 |

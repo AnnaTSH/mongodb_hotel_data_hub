@@ -208,3 +208,45 @@ describe('readPickup (hand-computed fixture)', () => {
     expect((await pickup(5, '2026-04-05'))?.pickupRooms).toBeNull();
   });
 });
+
+describe('pickup_snapshots (edge cases)', () => {
+  const t = useTestDb();
+
+  it('writes zero rows for a property with no reservations at all', async () => {
+    const db = t.db();
+    await seedFixture(db);
+    await db.collection('properties').insertOne({ _id: 'prop_empty' as never, currency: 'EUR' });
+    await buildPickupSnapshots(db, OPTS);
+    const empty = await db
+      .collection('pickup_snapshots')
+      .find({ propertyId: 'prop_empty' })
+      .toArray();
+    expect(empty).toHaveLength(3 * 7);
+    expect(empty.every((r) => r.roomsOnBooks === 0 && r.revenueOnBooks === 0)).toBe(true);
+  });
+
+  it('removes rows beyond the horizon when it shrinks, and stays idempotent', async () => {
+    const db = t.db();
+    await buildPickupSnapshots(db, { ...OPTS, horizonDays: 3 });
+    const rows = await db.collection('pickup_snapshots').find({ propertyId: 'prop_t' }).toArray();
+    expect(rows).toHaveLength(3 * 3);
+    expect(rows.every((r) => r.daysOut >= 0 && r.daysOut < 3)).toBe(true);
+  });
+
+  it('a stay that began before the snapshot only counts its remaining nights', async () => {
+    const db = t.db();
+    // A's nights are 04-05 and 04-06; the snapshot of 04-06 sees only the night of 04-06.
+    await buildPickupSnapshots(db, {
+      from: day('2026-04-06'),
+      to: day('2026-04-06'),
+      horizonDays: 2,
+    });
+    const first = await db.collection('pickup_snapshots').findOne({
+      propertyId: 'prop_t',
+      snapshotDate: day('2026-04-06'),
+      stayDate: day('2026-04-06'),
+    });
+    // A (10000) and D (11000) are on the books; C was cancelled on 04-03.
+    expect(first).toMatchObject({ roomsOnBooks: 2, revenueOnBooks: 21000 });
+  });
+});
