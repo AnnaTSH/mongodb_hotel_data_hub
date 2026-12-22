@@ -63,3 +63,15 @@ Takes the latest version of every PMS reservation, matches it to the channel boo
 number, else by a strict fallback rule), maps vocabularies and writes one document per reservation to
 `reservations`, with `lineage` and `dq.flags`. Safe to run twice: the second run modifies nothing.
 Matching rules and trade-offs: [docs/decisions.md](docs/decisions.md) D15-D19.
+
+## Build metrics (M4)
+
+```bash
+npm run metrics                     # reservations -> daily_metrics (about 1 s on the default dataset)
+```
+
+Writes one `daily_metrics` document per property, stay date and channel (plus an `all` row per day) with rooms sold,
+occupancy, ADR, RevPAR, a 7-day ADR average and a running revenue total. Stay dates less than 7 days old get `null`
+ADR/RevPAR because late cancellations can still arrive. Safe to run twice: the second run changes nothing.
+Distributions, cancellation rate and channel mix are functions in `src/metrics/breakdowns.ts` (used by the API in M6).
+Definitions and measured numbers: [docs/metrics.md](docs/metrics.md); trade-offs: D20-D21.

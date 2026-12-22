@@ -117,3 +117,13 @@
 - **Money:** `adr` and `revpar` are rounded integer cents.
 - **Index:** `idx_confirmed_by_checkin` (confirmed only) is replaced by `idx_sold_by_checkin`, partial on `status in [confirmed, started, processed]`, so the metrics scan can use it for past stays too. The old index is dropped by name on startup (an index, not a collection).
 - **Cancellation rate** has a different grain (booking date, not stay date), so it lives outside `daily_metrics` (see the `$facet` query).
+
+## D21. How `daily_metrics` is built
+
+- **`$group` fan-out instead of `$facet`.** The first draft produced channel rows and the `all` row with a `$facet` (two grouping branches). A `$facet` returns everything as one document (16 MB limit), which would break on a longer history or more properties. Now: `$group` per (property, night, channel), `$group` per (property, night) that pushes the channel rows and totals, then `$unwind` the rows plus a synthetic `all` row. Same single pass, no size cap. `$facet` is kept where it fits: three small breakdowns over one filtered scan (`reservationBreakdowns`).
+- **Stale rows.** `$merge` only inserts or replaces, so a day that disappears (all its reservations cancelled) would keep an old row. The build first collects the ids the pipeline produces, merges, then deletes every `_id` not in that set. Cost: the pipeline runs twice (0.7 s total on seed 42). Alternative: stamp rows with a run id (not deterministic) or merge into a staging collection (an extra collection). Assumes a single writer.
+- **Window frame.** The 7-day ADR average uses a `range` window in days, not a `documents` window, because days without sales have no row; a positional frame would span more than 7 days.
+- **Maturing.** `$dateDiff(stayDate, asOf, day) < 7` (including future dates): ADR, RevPAR and the ADR average are `null`; counts stay. `asOf` is passed in, so re-runs are identical.
+- **Unknown inventory** gives `roomsAvailable`, `occupancy`, `revpar` = `null`, never 0.
+- **`idx_sold_by_checkin` (D20) in practice.** `explain` shows the full rebuild is a COLLSCAN: 85% of reservations are sold, so the partial index would not help. It does serve range queries on sold stays. It is kept because SPEC 5.3 asks for a partial index and it is cheap, but it is not what makes M4 fast; at this size the rebuild takes 0.7 s without it.
+- **Cancellation rate** is grouped by booking month (`bookedAt`) and counts a reservation as cancelled by its _final_ status. A "cancelled so far" view needs the cancel timestamp (M5 replay).

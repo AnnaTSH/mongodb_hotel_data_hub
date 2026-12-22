@@ -158,3 +158,6 @@ vite.config.ts.timestamp-*
 
 # Generated simulated source data (reproducible with `npm run generate`)
 data/
+
+# macOS
+.DS_Store

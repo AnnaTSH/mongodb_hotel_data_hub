@@ -1,25 +1,25 @@
 # PROGRESS
 
 Living log. SPEC.md stays the source of truth; this file records what was built, what was decided,
-and what later milestones must pick up. Full trade-offs are in [docs/decisions.md](docs/decisions.md) (D1-D19).
+and what later milestones must pick up. Full trade-offs are in [docs/decisions.md](docs/decisions.md) (D1-D21).
 
-_Last updated: 2026-12-20, after M3._
+_Last updated: 2026-12-22, after M4._
 
 ## Status
 
-| Milestone            | State       | Evidence                                                                                                 |
-| -------------------- | ----------- | -------------------------------------------------------------------------------------------------------- |
-| M0 Scaffold          | Done        | lint, typecheck, tests green; smoke test pings MongoDB                                                   |
-| M1 Generator         | Done        | same seed gives byte-identical files (diff + test); defect summary printed                               |
-| M2 Ingest            | Done        | second run inserts 0 and changes no document (test + full dataset)                                       |
-| M3 Normalise         | Done        | 35 tests; seed 42: 36,290 reservations, 0 invalid, second run 0 modified; answer key matched (see below) |
-| M4 Metrics           | Not started | learning checkpoint: user writes the first pipeline draft                                                |
-| M5 Pickup            | Not started | learning checkpoint: user writes the first draft                                                         |
-| M6 API               | Not started |                                                                                                          |
-| M7 Data quality      | Not started |                                                                                                          |
-| M8 Docs and Metabase | Not started |                                                                                                          |
+| Milestone            | State       | Evidence                                                                                                             |
+| -------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------- |
+| M0 Scaffold          | Done        | lint, typecheck, tests green; smoke test pings MongoDB                                                               |
+| M1 Generator         | Done        | same seed gives byte-identical files (diff + test); defect summary printed                                           |
+| M2 Ingest            | Done        | second run inserts 0 and changes no document (test + full dataset)                                                   |
+| M3 Normalise         | Done        | 35 tests; seed 42: 36,290 reservations, 0 invalid, second run 0 modified; answer key matched (see below)             |
+| M4 Metrics           | Done        | seed 42: 5,551 rows in 0.7 s; totals equal reservations (87,004 nights); fixture hand-computed; rerun hash identical |
+| M5 Pickup            | Not started | learning checkpoint: user writes the first draft                                                                     |
+| M6 API               | Not started |                                                                                                                      |
+| M7 Data quality      | Not started |                                                                                                                      |
+| M8 Docs and Metabase | Not started |                                                                                                                      |
 
-Checks at last run: `npm run lint`, `npm run typecheck` clean; 73 tests pass (5 files).
+Checks at last run: `npm run lint`, `npm run typecheck` clean; 91 tests pass (6 files).
 
 ## What exists
 
@@ -27,9 +27,10 @@ Checks at last run: `npm run lint`, `npm run typecheck` clean; 73 tests pass (5 
 - **Generator** (`src/generator/`): seeded PRNG, clean "truth" world, three source builders, ten switchable defects, `defects.json` manifest. Default scale: 36,290 reservations, about 2 s.
 - **Ingest** (`src/ingest/`, `src/db/indexes.ts`): raw collections, immutable batch docs, rejects collection, reference data, indexes in code. Full dataset: about 4 s.
 - **Normalise** (`src/normalise/`): `canonical.ts` (pure mapping, matching, build), `normalise.ts` (aggregations + bulkWrite), `cli.ts`. Full dataset about 2-3 s.
-- **Commands working:** `npm run generate`, `npm run ingest`, `npm run normalise`, `npm run explain`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`.
-- **Commands not yet built:** `metrics`, `dq`, `serve`, `demo` (listed in CLAUDE.md).
-- **Collections that exist:** `properties`, `room_categories`, `raw_pms_reservations`, `raw_channel_bookings`, `raw_rates`, `raw_rejects`, `ingestion_batches`, `reservations`.
+- **Metrics** (`src/metrics/`): `dailyMetrics.ts` (pipeline + `$merge`, user wrote draft 1), `breakdowns.ts` (`$facet`/`$bucket`, channel mix), `types.ts`. Definitions: docs/metrics.md.
+- **Commands working:** `npm run generate`, `npm run ingest`, `npm run normalise`, `npm run metrics`, `npm run explain`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`.
+- **Commands not yet built:** `dq`, `serve`, `demo` (listed in CLAUDE.md).
+- **Collections that exist:** `properties`, `room_categories`, `raw_pms_reservations`, `raw_channel_bookings`, `raw_rates`, `raw_rejects`, `ingestion_batches`, `reservations`, `daily_metrics`.
 
 ## Decisions made (summary; see docs/decisions.md)
 
@@ -54,6 +55,8 @@ Checks at last run: `npm run lint`, `npm run typecheck` clean; 73 tests pass (5 
 | D17 | Match by number; fallback only if number missing and exactly one candidate (property, dates, category, channel, price within 0.5%)              |
 | D18 | PMS authoritative; disagreements become `dq.flags`; `channelRef` omitted (not null) when unmatched                                              |
 | D19 | `reservations` indexes and field order; partial `confirmed` index open point for M4                                                             |
+| D20 | M4 definitions: static inventory denominator, `all` row, maturing = 7 days, partial index widened to sold statuses                              |
+| D21 | `$group` fan-out instead of `$facet`; stale-row removal; range window; partial index does not speed the full rebuild                            |
 
 ## Left over for later milestones
 
@@ -66,11 +69,16 @@ Checks at last run: `npm run lint`, `npm run typecheck` clean; 73 tests pass (5 
 - **M4:** reservations have `nightly[]` (room net per night) and `status`; "rooms sold" needs confirmed + started + processed, but the SPEC partial index covers only `confirmed` (D19 open point). Cancelled reservations keep their nightly rows, so filter on status.
 - Not tested at scale beyond the default dataset; normalise holds the latest versions in memory (about 36k + 25k docs).
 
-### M4 / M5 (learning checkpoints)
+### M4 results and what later milestones inherit
+
+- Cancellation rate counts by _final_ status; "cancelled so far" needs the replay in M5. `channelMix` and `reservationBreakdowns` take `{propertyId?, from, to}`, ready for the M6 API.
+- M7 metric-sanity check: occupancy max on seed 42 is 0.9615 (no over-100%); 1,170 rows are maturing (null ADR).
+- `daily_metrics` has no row for days without sales; the API should not read a missing day as 0.
+- Rebuild assumes one writer (D21).
+
+### M5 (learning checkpoint)
 
 - Per CLAUDE.md: give goal, input/output shape and hints; the user writes the first draft of the pipelines.
-- Occupancy denominator: use `room_categories.roomsAvailable` (inventory) and/or `raw_rates.roomsAvailable`; pick one definition and state it in `docs/metrics.md`.
-- Stay dates still maturing get `null`, not `0`.
 - Pickup replay: reservations carry `createdUtc` and cancel time, and every delivery has a `batchDate`, so history can be replayed day by day. The first batch (history start) is a backfill of older bookings.
 
 ### M6 API
