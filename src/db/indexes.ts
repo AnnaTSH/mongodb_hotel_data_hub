@@ -65,6 +65,12 @@ export async function ensureIndexes(db: Db, opts: { ingestTtlDays: number }): Pr
     { propertyId: 1, checkIn: 1, status: 1 },
     { name: 'idx_property_checkin_status' },
   );
+  // Serves the API list /reservations: keyset pagination on (checkIn, _id) for one property. Ending the
+  // key with _id lets the sort be read off the index (no in-memory sort); status/channel filter on the doc.
+  await reservations.createIndex(
+    { propertyId: 1, checkIn: 1, _id: 1 },
+    { name: 'idx_property_checkin_id' },
+  );
   // Serves lookup by channel booking reference and guarantees one reservation per booking.
   // Sparse: reservations without a channel booking omit the field (never null) and are skipped.
   await reservations.createIndex(
@@ -101,4 +107,7 @@ export async function ensureIndexes(db: Db, opts: { ingestTtlDays: number }): Pr
       { propertyId: 1, stayDate: 1, snapshotDate: 1 },
       { name: 'uniq_property_stay_snapshot', unique: true },
     );
+
+  // Serves /dq/status (newest run per check) and /dq/history (one check, newest first).
+  await db.collection('dq_runs').createIndex({ check: 1, ranAt: -1 }, { name: 'idx_check_ranat' });
 }
