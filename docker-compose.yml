@@ -11,5 +11,21 @@ services:
       timeout: 5s
       retries: 10
 
+  # Optional BI layer (M8). Start with: docker compose --profile metabase up -d  -> http://localhost:3001
+  # Connect it to MongoDB at host "mongo", port 27017 (the in-network address, not the published 27018).
+  metabase:
+    image: metabase/metabase:latest
+    profiles: ['metabase']
+    ports:
+      - '3001:3000' # 3000 is the REST API
+    volumes:
+      - metabase_data:/metabase-data # Metabase's own settings (H2 file), not hotel data
+    environment:
+      MB_DB_FILE: /metabase-data/metabase.db
+    depends_on:
+      mongo:
+        condition: service_healthy
+
 volumes:
   mongo_data:
+  metabase_data:
