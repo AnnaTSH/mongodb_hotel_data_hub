@@ -212,6 +212,50 @@ const PICKUP_QUERIES: Query[] = [
   },
 ];
 
+const API_QUERIES: Query[] = [
+  {
+    name: 'api: /reservations page 1 (one property, sort checkIn,_id, limit 51)',
+    serves: 'reservations.idx_property_checkin_id',
+    run: (db) =>
+      db
+        .collection('reservations')
+        .find({ propertyId: 'prop_bcn_01' })
+        .sort({ checkIn: 1, _id: 1 })
+        .limit(51)
+        .explain('executionStats'),
+  },
+  {
+    name: 'api: /reservations deep page (keyset cursor, status=processed)',
+    serves: 'reservations.idx_property_checkin_id (status filtered on the document)',
+    run: (db) =>
+      db
+        .collection<{ _id: string }>('reservations') // string ids, not ObjectIds
+        .find({
+          $and: [
+            { propertyId: 'prop_bcn_01' },
+            { status: 'processed' },
+            { checkIn: { $gte: new Date('2026-09-01T00:00:00Z') } },
+            { $nor: [{ checkIn: new Date('2026-09-01T00:00:00Z'), _id: { $lte: 'res_020000' } }] },
+          ],
+        })
+        .sort({ checkIn: 1, _id: 1 })
+        .limit(51)
+        .explain('executionStats'),
+  },
+  {
+    name: 'api: /dq/status (newest run per check)',
+    serves: 'dq_runs.idx_check_ranat',
+    run: (db) =>
+      db
+        .collection('dq_runs')
+        .aggregate([
+          { $sort: { check: 1, ranAt: -1 } },
+          { $group: { _id: '$check', run: { $first: '$$ROOT' } } },
+        ])
+        .explain('executionStats'),
+  },
+];
+
 async function writeExplain(
   db: Db,
   file: string,
@@ -264,6 +308,13 @@ async function main(): Promise<void> {
       'm5-pickup.md',
       'explain("executionStats"): pickup',
       PICKUP_QUERIES,
+      cfg.MONGO_DB,
+    );
+    await writeExplain(
+      db,
+      'm6-api.md',
+      'explain("executionStats"): API queries',
+      API_QUERIES,
       cfg.MONGO_DB,
     );
   } finally {

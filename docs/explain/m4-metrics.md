@@ -6,7 +6,7 @@ about as many keys/docs as it returns.
 
 | Query                                                                           | Index used                  | nReturned | keys examined | docs examined |  ms |
 | ------------------------------------------------------------------------------- | --------------------------- | --------: | ------------: | ------------: | --: |
-| metrics: build daily_metrics (match + unwind + group over sold stays)           | COLLSCAN                    |     30740 |             0 |         36290 | 340 |
-| metrics: lead-time / stay-length / cancellation $facet, one property, one month | idx_property_checkin_status |      1184 |          1184 |          1184 |   7 |
+| metrics: build daily_metrics (match + unwind + group over sold stays)           | COLLSCAN                    |     30740 |             0 |         36290 | 341 |
+| metrics: lead-time / stay-length / cancellation $facet, one property, one month | idx_property_checkin_status |      1184 |          1184 |          1184 |   3 |
 | metrics: daily series of one property, one month, all channels row              | uniq_property_date_channel  |        31 |            63 |            31 |   0 |
-| metrics: channel mix of one property, one month                                 | uniq_property_date_channel  |         3 |           125 |            93 |   1 |
+| metrics: channel mix of one property, one month                                 | uniq_property_date_channel  |         3 |           125 |            93 |   0 |

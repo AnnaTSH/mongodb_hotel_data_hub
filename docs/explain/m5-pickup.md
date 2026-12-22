@@ -6,6 +6,6 @@ about as many keys/docs as it returns.
 
 | Query                                                                              | Index used                  | nReturned | keys examined | docs examined |  ms |
 | ---------------------------------------------------------------------------------- | --------------------------- | --------: | ------------: | ------------: | --: |
-| pickup: build one snapshot day (match + unwind + group + $densify), 90-day horizon | COLLSCAN                    |      2323 |             0 |         36290 |  39 |
-| pickup: pickup(7) of one property, 30 stay dates                                   | uniq_property_stay_snapshot |        30 |           120 |            60 |   3 |
+| pickup: build one snapshot day (match + unwind + group + $densify), 90-day horizon | COLLSCAN                    |      2323 |             0 |         36290 |  36 |
+| pickup: pickup(7) of one property, 30 stay dates                                   | uniq_property_stay_snapshot |        30 |           120 |            60 |   1 |
 | pickup: pace of one stay date across snapshots                                     | uniq_property_stay_snapshot |        30 |            30 |            30 |   0 |
