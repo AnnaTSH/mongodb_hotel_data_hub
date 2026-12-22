@@ -1,9 +1,9 @@
 # PROGRESS
 
 Living log. SPEC.md stays the source of truth; this file records what was built, what was decided,
-and what later milestones must pick up. Full trade-offs are in [docs/decisions.md](docs/decisions.md) (D1-D23).
+and what later milestones must pick up. Full trade-offs are in [docs/decisions.md](docs/decisions.md) (D1-D24).
 
-_Last updated: 2026-12-22, after M6._
+_Last updated: 2026-12-22, after M7._
 
 ## Status
 
@@ -16,10 +16,10 @@ _Last updated: 2026-12-22, after M6._
 | M4 Metrics           | Done        | seed 42: 5,551 rows in 0.7 s; totals equal reservations (87,004 nights); fixture hand-computed; rerun hash identical |
 | M5 Pickup            | Done        | seed 42: 8,100 snapshot rows in 1.3 s; last snapshot = daily_metrics (270 days, 0 diffs); rerun hash identical       |
 | M6 API               | Done        | 9 endpoints, 25 integration tests; keyset pagination (64 keys for 51 rows on a deep page); live smoke run on seed 42 |
-| M7 Data quality      | Not started |                                                                                                                      |
+| M7 Data quality      | Done        | 8 checks, 146 tests; seed 42 defects on = warn (matches defects.json), defects off = all pass                        |
 | M8 Docs and Metabase | Not started |                                                                                                                      |
 
-Checks at last run: `npm run lint`, `npm run typecheck` clean; 129 tests pass (8 files).
+Checks at last run: `npm run lint`, `npm run typecheck` clean; 146 tests pass (9 files).
 
 ## What exists
 
@@ -30,9 +30,10 @@ Checks at last run: `npm run lint`, `npm run typecheck` clean; 129 tests pass (8
 - **Metrics** (`src/metrics/`): `dailyMetrics.ts` (pipeline + `$merge`, user wrote draft 1), `breakdowns.ts` (`$facet`/`$bucket`, channel mix), `types.ts`. Definitions: docs/metrics.md.
 - **Pickup** (`src/pickup/`): `snapshots.ts` (per-day pipeline + `$merge`), `pickup.ts` (`readPickup`), `types.ts`, `cli.ts`. At the user's request ("do everything needed") Claude wrote both first drafts; the learning checkpoint was waived for M5.
 - **API** (`src/api/`): `app.ts` (factory), `server.ts` (`npm run serve`), `middleware.ts`, `params.ts`, `errors.ts`, `routes/*`. Decisions: D23.
-- **Commands working:** `npm run serve`, `npm run generate`, `npm run ingest`, `npm run normalise`, `npm run metrics`, `npm run pickup`, `npm run explain`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`.
-- **Commands not yet built:** `dq`, `demo` (listed in CLAUDE.md).
-- **Collections that exist:** `properties`, `room_categories`, `raw_pms_reservations`, `raw_channel_bookings`, `raw_rates`, `raw_rejects`, `ingestion_batches`, `reservations`, `daily_metrics`, `pickup_snapshots`. `dq_runs` has an index but no data until M7.
+- **Commands working:** `npm run serve`, `npm run generate`, `npm run ingest`, `npm run normalise`, `npm run metrics`, `npm run pickup`, `npm run dq`, `npm run explain`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`.
+- **Commands not yet built:** `demo` (listed in CLAUDE.md).
+- **DQ** (`src/dq/`): `checks.ts` (8 checks, `CHECKS` registry), `run.ts` (`runDq`), `cli.ts`, `types.ts` (thresholds).
+- **Collections that exist:** `properties`, `room_categories`, `raw_pms_reservations`, `raw_channel_bookings`, `raw_rates`, `raw_rejects`, `ingestion_batches`, `reservations`, `daily_metrics`, `pickup_snapshots`. `dq_runs` (one doc per check per simulated day, D24).
 
 ## Decisions made (summary; see docs/decisions.md)
 
@@ -60,6 +61,7 @@ Checks at last run: `npm run lint`, `npm run typecheck` clean; 129 tests pass (8
 | D20 | M4 definitions: static inventory denominator, `all` row, maturing = 7 days, partial index widened to sold statuses                              |
 | D21 | `$group` fan-out instead of `$facet`; stale-row removal; range window; partial index does not speed the full rebuild                            |
 | D22 | Pickup reconstructed from `reservations`; cancel time = `updatedAt`; zero rows via `$densify`; null for unknown baseline                        |
+| D24 | DQ: one function per check; `ranAt` = as-of and `_id` = check\|day (idempotent); trend-tolerant volume band                                     |
 
 ## Left over for later milestones
 
@@ -93,7 +95,13 @@ Checks at last run: `npm run lint`, `npm run typecheck` clean; 129 tests pass (8
 - The API is read-only and has no rate limiting, CORS or OpenAPI (not in SPEC).
 - Not covered by tests: `server.ts` itself (smoke-run by hand: starts, `/health` ok, refuses default key with `NODE_ENV=production`).
 
-### M7 Data quality
+### M7 results and what later milestones inherit
+
+- Seed 42 defects on: freshness warn (`rates:2026-10-30`), completeness warn (419 PMS-only, 450 channel-only), reconciliation warn (744), duplicates warn (raw 1.9%), schema drift warn (+loyaltyTier, +categoryId, -roomCategoryId, 658 rejects), the other three pass. Overall `warn`.
+- **M8:** `npm run demo` should run `dq` last; the README should mention `--as-of`. Metabase can read `dq_runs` directly (`observed` is a free-form object, so a status board should use `check`, `status`, `ranAt`).
+- Limits: no check for "cancel not yet received" (needs batch dates, see M3/M5 notes); expected-field lists in `checks.ts` duplicate `src/ingest/schemas.ts`; a scratch database `hotel_hub_scratch_dq` was created on the dev MongoDB while testing and can be dropped by the owner.
+
+### M7 inputs (kept for reference)
 
 - `defects.json` is the answer key: compare DQ findings with injected ids, per defect.
 - Freshness gap: source and date are in the manifest. Raw duplicate rate: from `ingestion_batches` (`duplicates / received`). Reject rate: `raw_rejects`.

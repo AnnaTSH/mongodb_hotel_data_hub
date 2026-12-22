@@ -7,6 +7,7 @@ import { breakdownsPipeline, channelMixPipeline } from '../metrics/breakdowns.js
 import { dailyMetricsPipeline } from '../metrics/dailyMetrics.js';
 import { pickupPipeline } from '../pickup/pickup.js';
 import { pickupSnapshotPipeline } from '../pickup/snapshots.js';
+import { channelOnlyPipeline, volumePipeline } from '../dq/checks.js';
 import { latestChannelPipeline, latestPmsPipeline } from '../normalise/normalise.js';
 
 // Dev tool: runs explain("executionStats") for each hot query and saves a short summary
@@ -256,6 +257,33 @@ const API_QUERIES: Query[] = [
   },
 ];
 
+const DQ_QUERIES: Query[] = [
+  {
+    name: 'dq: completeness, channel bookings without a reservation ($group + $lookup)',
+    serves: 'reservations.uniq_channel_ref (index probe per booking)',
+    run: (db) =>
+      db
+        .collection('raw_channel_bookings')
+        .aggregate(channelOnlyPipeline(), { allowDiskUse: true })
+        .explain('executionStats'),
+  },
+  {
+    name: 'dq: volume anomaly (group per day + $setWindowFields)',
+    serves: 'reservations (collscan: no index starts with bookedAt, 36k docs)',
+    run: (db) =>
+      db
+        .collection('reservations')
+        .aggregate(volumePipeline(new Date('2026-12-20T00:00:00Z')), { allowDiskUse: true })
+        .explain('executionStats'),
+  },
+  {
+    name: 'dq: reconciliation outliers (flag filter)',
+    serves:
+      'reservations (collscan; flag is rare enough that a multikey index on dq.flags would help at scale)',
+    run: find('reservations', { 'dq.channelPriceDiffPct': { $ne: null } }),
+  },
+];
+
 async function writeExplain(
   db: Db,
   file: string,
@@ -315,6 +343,13 @@ async function main(): Promise<void> {
       'm6-api.md',
       'explain("executionStats"): API queries',
       API_QUERIES,
+      cfg.MONGO_DB,
+    );
+    await writeExplain(
+      db,
+      'm7-dq.md',
+      'explain("executionStats"): data quality',
+      DQ_QUERIES,
       cfg.MONGO_DB,
     );
   } finally {

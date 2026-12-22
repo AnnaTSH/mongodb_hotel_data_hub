@@ -17,6 +17,7 @@
     "explain": "tsx src/db/explain.ts",
     "metrics": "tsx src/metrics/cli.ts",
     "pickup": "tsx src/pickup/cli.ts",
+    "dq": "tsx src/dq/cli.ts",
     "serve": "tsx src/api/server.ts"
   },
   "dependencies": {

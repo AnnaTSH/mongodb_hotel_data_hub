@@ -108,7 +108,20 @@ start with the default `change-me` unless `NODE_ENV=development` (the default). 
 | `GET /metrics/daily` | `from`, `to` (required), `propertyId`, `groupBy=channel` |
 | `GET /metrics/pickup` | `propertyId`, `from`, `to` (stay dates), `snapshotDate` (required), `days` (default 7); `null` = baseline unknown |
 | `GET /metrics/channel-mix` | `from`, `to` (required), `propertyId` |
-| `GET /dq/status` | latest result per check and the overall status (`unknown` until M7 writes results) |
+| `GET /dq/status` | latest result per check and the overall status (`unknown` until `npm run dq` has run) |
 | `GET /dq/history` | `check` (required), `limit`, `before` (cursor) |
 
 Design and trade-offs: [docs/decisions.md](docs/decisions.md) D23; query plans: [docs/explain/m6-api.md](docs/explain/m6-api.md).
+
+## Data quality (M7)
+
+```bash
+npm run dq                          # runs the 8 checks as of 2026-12-20, stores them in dq_runs (about 3 s)
+npm run dq -- --as-of 2026-12-21    # another simulated day: appends history
+```
+
+Checks: freshness, completeness, reconciliation, duplicates, schema drift, referential integrity, volume anomaly,
+metric sanity. Each stores `{check, status, observed, threshold, sampleIds, ranAt}`; `/dq/status` and `/dq/history`
+serve them. Re-running on the same `--as-of` replaces the same documents. With all generator defects on the result is
+`warn` (matching `defects.json`); with `--defects none` every check passes. Rules and trade-offs: D24; plans:
+[docs/explain/m7-dq.md](docs/explain/m7-dq.md).
