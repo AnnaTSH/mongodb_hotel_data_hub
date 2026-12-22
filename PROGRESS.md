@@ -1,9 +1,9 @@
 # PROGRESS
 
 Living log. SPEC.md stays the source of truth; this file records what was built, what was decided,
-and what later milestones must pick up. Full trade-offs are in [docs/decisions.md](docs/decisions.md) (D1-D22).
+and what later milestones must pick up. Full trade-offs are in [docs/decisions.md](docs/decisions.md) (D1-D23).
 
-_Last updated: 2026-12-22, after M5._
+_Last updated: 2026-12-22, after M6._
 
 ## Status
 
@@ -15,11 +15,11 @@ _Last updated: 2026-12-22, after M5._
 | M3 Normalise         | Done        | 35 tests; seed 42: 36,290 reservations, 0 invalid, second run 0 modified; answer key matched (see below)             |
 | M4 Metrics           | Done        | seed 42: 5,551 rows in 0.7 s; totals equal reservations (87,004 nights); fixture hand-computed; rerun hash identical |
 | M5 Pickup            | Done        | seed 42: 8,100 snapshot rows in 1.3 s; last snapshot = daily_metrics (270 days, 0 diffs); rerun hash identical       |
-| M6 API               | Not started |                                                                                                                      |
+| M6 API               | Done        | 9 endpoints, 25 integration tests; keyset pagination (64 keys for 51 rows on a deep page); live smoke run on seed 42 |
 | M7 Data quality      | Not started |                                                                                                                      |
 | M8 Docs and Metabase | Not started |                                                                                                                      |
 
-Checks at last run: `npm run lint`, `npm run typecheck` clean; 104 tests pass (7 files).
+Checks at last run: `npm run lint`, `npm run typecheck` clean; 129 tests pass (8 files).
 
 ## What exists
 
@@ -29,9 +29,10 @@ Checks at last run: `npm run lint`, `npm run typecheck` clean; 104 tests pass (7
 - **Normalise** (`src/normalise/`): `canonical.ts` (pure mapping, matching, build), `normalise.ts` (aggregations + bulkWrite), `cli.ts`. Full dataset about 2-3 s.
 - **Metrics** (`src/metrics/`): `dailyMetrics.ts` (pipeline + `$merge`, user wrote draft 1), `breakdowns.ts` (`$facet`/`$bucket`, channel mix), `types.ts`. Definitions: docs/metrics.md.
 - **Pickup** (`src/pickup/`): `snapshots.ts` (per-day pipeline + `$merge`), `pickup.ts` (`readPickup`), `types.ts`, `cli.ts`. At the user's request ("do everything needed") Claude wrote both first drafts; the learning checkpoint was waived for M5.
-- **Commands working:** `npm run generate`, `npm run ingest`, `npm run normalise`, `npm run metrics`, `npm run pickup`, `npm run explain`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`.
-- **Commands not yet built:** `dq`, `serve`, `demo` (listed in CLAUDE.md).
-- **Collections that exist:** `properties`, `room_categories`, `raw_pms_reservations`, `raw_channel_bookings`, `raw_rates`, `raw_rejects`, `ingestion_batches`, `reservations`, `daily_metrics`, `pickup_snapshots`.
+- **API** (`src/api/`): `app.ts` (factory), `server.ts` (`npm run serve`), `middleware.ts`, `params.ts`, `errors.ts`, `routes/*`. Decisions: D23.
+- **Commands working:** `npm run serve`, `npm run generate`, `npm run ingest`, `npm run normalise`, `npm run metrics`, `npm run pickup`, `npm run explain`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`.
+- **Commands not yet built:** `dq`, `demo` (listed in CLAUDE.md).
+- **Collections that exist:** `properties`, `room_categories`, `raw_pms_reservations`, `raw_channel_bookings`, `raw_rates`, `raw_rejects`, `ingestion_batches`, `reservations`, `daily_metrics`, `pickup_snapshots`. `dq_runs` has an index but no data until M7.
 
 ## Decisions made (summary; see docs/decisions.md)
 
@@ -85,10 +86,12 @@ Checks at last run: `npm run lint`, `npm run typecheck` clean; 104 tests pass (7
 - The replay is reconstructed, so it shows pace as it truly was, not what we knew on the day.
 - Rebuild assumes one writer (D21). No index serves the per-day build (collscan, 39 ms); fine at this size.
 
-### M6 API
+### M6 results and what later milestones inherit
 
-- Refuse to start with the default `API_KEY=change-me` outside dev (D3).
-- Cursor/range pagination only; Express 5, Zod validation, consistent error shape.
+- **M7:** write `dq_runs` documents as `{check, status: pass|warn|fail, observed, threshold, sampleIds, ranAt}`; `/dq/status` and `/dq/history` already read them (check names are free text; history pages on `ranAt`). Index `idx_check_ranat` exists.
+- `/reservations` requires `propertyId`; a rare `status` filter scans more (D23). New index `idx_property_checkin_id`.
+- The API is read-only and has no rate limiting, CORS or OpenAPI (not in SPEC).
+- Not covered by tests: `server.ts` itself (smoke-run by hand: starts, `/health` ok, refuses default key with `NODE_ENV=production`).
 
 ### M7 Data quality
 

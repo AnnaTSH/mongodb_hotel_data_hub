@@ -87,3 +87,28 @@ Writes one `pickup_snapshots` document per property, snapshot day and stay date 
 on the books at the end of that day, reconstructed from `reservations`. Safe to run twice: the second run changes nothing.
 The read side (`readPickup`: on the books today minus N days ago, `null` when unknown) is in `src/pickup/pickup.ts` and
 backs `/metrics/pickup` in M6. Trade-offs: D22; definitions: [docs/metrics.md](docs/metrics.md).
+
+## Serve the API (M6)
+
+```bash
+npm run serve                       # http://localhost:3000 (PORT in .env)
+curl -H "x-api-key: change-me" "localhost:3000/reservations?propertyId=prop_bcn_01&limit=5"
+```
+
+Every endpoint except `/health` needs the `x-api-key` header (value from `API_KEY` in `.env`). The server refuses to
+start with the default `change-me` unless `NODE_ENV=development` (the default). Errors always look like
+`{ "error": { "code": "...", "message": "..." } }`. Dates are `YYYY-MM-DD` (UTC), ranges are inclusive and capped at 366 days.
+
+| Endpoint | Parameters |
+|---|---|
+| `GET /health` | none, no key needed |
+| `GET /properties` | none |
+| `GET /reservations/:id` | one canonical reservation with lineage and `dq.flags` |
+| `GET /reservations` | `propertyId` (required), `status`, `channel`, `checkInFrom`, `checkInTo`, `limit` (1-200, default 50), `cursor`; response has `nextCursor` (null on the last page) |
+| `GET /metrics/daily` | `from`, `to` (required), `propertyId`, `groupBy=channel` |
+| `GET /metrics/pickup` | `propertyId`, `from`, `to` (stay dates), `snapshotDate` (required), `days` (default 7); `null` = baseline unknown |
+| `GET /metrics/channel-mix` | `from`, `to` (required), `propertyId` |
+| `GET /dq/status` | latest result per check and the overall status (`unknown` until M7 writes results) |
+| `GET /dq/history` | `check` (required), `limit`, `before` (cursor) |
+
+Design and trade-offs: [docs/decisions.md](docs/decisions.md) D23; query plans: [docs/explain/m6-api.md](docs/explain/m6-api.md).
