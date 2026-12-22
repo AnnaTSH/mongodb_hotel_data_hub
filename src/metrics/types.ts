@@ -11,12 +11,12 @@ export interface DailyMetric {
   channel: ChannelKey | 'all';
   currency: string;
   roomsSold: number;
-  roomsAvailable: number; // property inventory (sum of room_categories.roomsAvailable)
+  roomsAvailable: number | null; // property inventory (sum of room_categories.roomsAvailable); null if unknown
   roomNet: number; // integer cents, room revenue net of tax, extras excluded
-  occupancy: number; // roomsSold / roomsAvailable (channel rows: share of the property's inventory)
-  adr: number | null; // cents, rounded; null when roomsSold = 0 or the date is still maturing
+  occupancy: number | null; // roomsSold / roomsAvailable (channel rows: share of the property's inventory)
+  adr: number | null; // cents, rounded; null when roomsSold = 0 or the date is maturing
   revpar: number | null; // cents, rounded; null while maturing
-  adr7d: number | null; // 7-day moving average of adr ($setWindowFields)
+  adr7d: number | null; // 7-day moving average of adr ($setWindowFields); null while maturing
   roomNetRunning: number; // running total of roomNet per property+channel ($setWindowFields)
   maturing: boolean; // stayDate within MATURING_DAYS of asOf: late cancellations may still arrive
 }

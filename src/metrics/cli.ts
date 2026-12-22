@@ -16,7 +16,7 @@ async function main(): Promise<void> {
     const ms = Date.now() - t0;
     log.info({ ...s, ms }, 'metrics finished');
     console.log(`\nMetrics in ${cfg.MONGO_DB} (${(ms / 1000).toFixed(1)} s)`);
-    console.log(`daily_metrics: ${s.written} documents written\n`);
+    console.log(`daily_metrics: ${s.written} documents merged, ${s.removed} stale removed\n`);
   } finally {
     await close();
   }
