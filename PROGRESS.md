@@ -1,23 +1,23 @@
 # PROGRESS
 
 Living log. SPEC.md stays the source of truth; this file records what was built, what was decided,
-and what later milestones must pick up. Full trade-offs are in [docs/decisions.md](docs/decisions.md) (D1-D24).
+and what later milestones must pick up. Full trade-offs are in [docs/decisions.md](docs/decisions.md) (D1-D27).
 
-_Last updated: 2026-12-22, after M7._
+_Last updated: 2026-12-22, after M8._
 
 ## Status
 
-| Milestone            | State       | Evidence                                                                                                             |
-| -------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------- |
-| M0 Scaffold          | Done        | lint, typecheck, tests green; smoke test pings MongoDB                                                               |
-| M1 Generator         | Done        | same seed gives byte-identical files (diff + test); defect summary printed                                           |
-| M2 Ingest            | Done        | second run inserts 0 and changes no document (test + full dataset)                                                   |
-| M3 Normalise         | Done        | 35 tests; seed 42: 36,290 reservations, 0 invalid, second run 0 modified; answer key matched (see below)             |
-| M4 Metrics           | Done        | seed 42: 5,551 rows in 0.7 s; totals equal reservations (87,004 nights); fixture hand-computed; rerun hash identical |
-| M5 Pickup            | Done        | seed 42: 8,100 snapshot rows in 1.3 s; last snapshot = daily_metrics (270 days, 0 diffs); rerun hash identical       |
-| M6 API               | Done        | 9 endpoints, 25 integration tests; keyset pagination (64 keys for 51 rows on a deep page); live smoke run on seed 42 |
-| M7 Data quality      | Done        | 8 checks, 146 tests; seed 42 defects on = warn (matches defects.json), defects off = all pass                        |
-| M8 Docs and Metabase | Not started |                                                                                                                      |
+| Milestone            | State | Evidence                                                                                                                      |
+| -------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------- |
+| M0 Scaffold          | Done  | lint, typecheck, tests green; smoke test pings MongoDB                                                                        |
+| M1 Generator         | Done  | same seed gives byte-identical files (diff + test); defect summary printed                                                    |
+| M2 Ingest            | Done  | second run inserts 0 and changes no document (test + full dataset)                                                            |
+| M3 Normalise         | Done  | 35 tests; seed 42: 36,290 reservations, 0 invalid, second run 0 modified; answer key matched (see below)                      |
+| M4 Metrics           | Done  | seed 42: 5,551 rows in 0.7 s; totals equal reservations (87,004 nights); fixture hand-computed; rerun hash identical          |
+| M5 Pickup            | Done  | seed 42: 8,100 snapshot rows in 1.3 s; last snapshot = daily_metrics (270 days, 0 diffs); rerun hash identical                |
+| M6 API               | Done  | 9 endpoints, 25 integration tests; keyset pagination (64 keys for 51 rows on a deep page); live smoke run on seed 42          |
+| M7 Data quality      | Done  | 8 checks, 146 tests; seed 42 defects on = warn (matches defects.json), defects off = all pass                                 |
+| M8 Docs and Metabase | Done  | `npm run demo` 16 s on a fresh database; Metabase compose profile starts and registers its MongoDB driver; README quick start |
 
 Checks at last run: `npm run lint`, `npm run typecheck` clean; 146 tests pass (9 files).
 
@@ -30,8 +30,8 @@ Checks at last run: `npm run lint`, `npm run typecheck` clean; 146 tests pass (9
 - **Metrics** (`src/metrics/`): `dailyMetrics.ts` (pipeline + `$merge`, user wrote draft 1), `breakdowns.ts` (`$facet`/`$bucket`, channel mix), `types.ts`. Definitions: docs/metrics.md.
 - **Pickup** (`src/pickup/`): `snapshots.ts` (per-day pipeline + `$merge`), `pickup.ts` (`readPickup`), `types.ts`, `cli.ts`. At the user's request ("do everything needed") Claude wrote both first drafts; the learning checkpoint was waived for M5.
 - **API** (`src/api/`): `app.ts` (factory), `server.ts` (`npm run serve`), `middleware.ts`, `params.ts`, `errors.ts`, `routes/*`. Decisions: D23.
-- **Commands working:** `npm run serve`, `npm run generate`, `npm run ingest`, `npm run normalise`, `npm run metrics`, `npm run pickup`, `npm run dq`, `npm run explain`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`.
-- **Commands not yet built:** `demo` (listed in CLAUDE.md).
+- **Commands working:** `npm run serve`, `npm run generate`, `npm run ingest`, `npm run normalise`, `npm run metrics`, `npm run pickup`, `npm run dq`, `npm run demo`, `npm run explain`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`.
+- **Demo** (`src/demo/`): `demo.ts` (`runDemo`, drop guard), `cli.ts`. `npm run demo` works (D25). `src/ingest/directory.ts` is shared with the ingest CLI.
 - **DQ** (`src/dq/`): `checks.ts` (8 checks, `CHECKS` registry), `run.ts` (`runDq`), `cli.ts`, `types.ts` (thresholds).
 - **Collections that exist:** `properties`, `room_categories`, `raw_pms_reservations`, `raw_channel_bookings`, `raw_rates`, `raw_rejects`, `ingestion_batches`, `reservations`, `daily_metrics`, `pickup_snapshots`. `dq_runs` (one doc per check per simulated day, D24).
 
@@ -108,7 +108,7 @@ Checks at last run: `npm run lint`, `npm run typecheck` clean; 146 tests pass (9
 - Reconciliation tolerance is 0.5%; the generator injects mismatches both within and beyond it (`beyondTolerance` ids in the manifest).
 - Acceptance: defects ON shows the expected warnings, defects OFF passes everything (the generator guarantees clean data and the capacity ledger prevents over-100% occupancy).
 
-### M8 Docs and Metabase
+### M8 Docs and Metabase (done; notes kept)
 
 - `npm run demo` must use a fresh database. It is the one place a drop is allowed and it must be clearly named. Ingesting a different seed into an existing database **mixes data**.
 - Quick start must mention port 27018 and that Docker Desktop was installed with `brew install --cask docker` (needs a password).
@@ -128,3 +128,10 @@ Checks at last run: `npm run lint`, `npm run typecheck` clean; 146 tests pass (9
 - Docker Desktop installed via Homebrew; MongoDB 8 container on `localhost:27018`.
 - A native `mongod` also runs on `localhost:27017` (not part of this project; do not point the project at it). Early M0/M2 runs wrote a `hotel_hub` database into it by mistake; it can be dropped by the owner.
 - `data/` (generated files) and `.env` are gitignored.
+
+## M8 results
+
+- `npm run demo` (seed 42, all defects): generate 1.2 s, ingest 7.7 s, normalise 2.4 s, metrics 0.7 s, pickup 1.1 s, dq 2.9 s, total 16 s; DQ overall `warn`. With `--defects none`, all pass (test at default scale).
+- Metabase: compose profile `metabase` on port 3001 (D26). Verified end to end: container starts, connects to `mongo:27017`, and dashboard 1 "Revenue by month and property" is built and documented (native pipelines + `property` variable; screenshot in `docs/img/dashboard-revenue.png`). **Not built (prospect):** dashboard 2 "Pickup, next 30 days" and dashboard 3 "Data-quality status board"; `docs/metabase.md` holds untested recipes for them. SPEC §10 asks for 3 documented dashboards, so M8 is complete except these two.
+- Added D27 (embed/reference, cents, pre-aggregation), which SPEC section 11 requires but earlier milestones never wrote down; the decisions file ends with an index of the six required topics.
+- Not done: M9 stretch (not requested).

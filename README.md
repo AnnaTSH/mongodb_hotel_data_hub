@@ -4,17 +4,50 @@ A small backend that ingests hotel data from several differently-shaped sources 
 
 See [SPEC.md](SPEC.md) for the full specification. All data is simulated.
 
-## Quick start (M0)
+## Quick start (5 minutes)
+
+Prerequisites: Node.js >= 22 (`.nvmrc` pins 24) and Docker (macOS: `brew install --cask docker`, then start Docker Desktop).
 
 ```bash
-nvm use            # Node >=22, .nvmrc pins 24
+nvm use                  # or any Node >= 22
 npm install
-cp .env.example .env
-docker compose up -d     # MongoDB on localhost:27018
-npm test
+cp .env.example .env     # defaults work as they are
+docker compose up -d     # MongoDB 8, published on localhost:27018 (not 27017, see D14)
+npm run demo             # generate -> ingest -> normalise -> metrics -> pickup -> dq, about 16 s
 ```
 
-Other commands: `npm run lint`, `npm run typecheck`, `npm run format`.
+`npm run demo` builds its own database, **`hotel_hub_demo`**, dropping it first (it never touches `MONGO_DB`; the only
+database the code is allowed to drop, D25). It prints a timing table and the data-quality result. Then look at the data:
+
+```bash
+MONGO_DB=hotel_hub_demo npm run serve                  # API on http://localhost:3000
+curl -H "x-api-key: change-me" localhost:3000/dq/status
+curl -H "x-api-key: change-me" "localhost:3000/metrics/daily?propertyId=prop_bcn_01&from=2026-11-01&to=2026-11-07"
+```
+
+Optional dashboards: `docker compose --profile metabase up -d`, then follow [docs/metabase.md](docs/metabase.md).
+
+Demo options: `npm run demo -- --seed 7`, `--defects none` (every DQ check passes), `--defects duplicates,timezone`,
+`--scale small`. The default run injects all defects, so the DQ result is `warn` on purpose (it matches `defects.json`).
+
+Measured on a laptop (seed 42, default scale, 36,290 reservations): generate 1.2 s, ingest 7.7 s, normalise 2.4 s,
+metrics 0.7 s (SPEC target: under 30 s), pickup 1.1 s, dq 2.9 s; whole demo 16 s.
+
+Run the stages yourself against `MONGO_DB` (default `hotel_hub`) in this order, each safe to repeat:
+`npm run generate -- --seed 42`, `ingest`, `normalise`, `metrics`, `pickup`, `dq`. Ingesting a different seed into a
+database that already holds data **mixes the two**; the demo avoids that by starting empty.
+
+Checks: `npm test` (starts from the same MongoDB), `npm run lint`, `npm run typecheck`, `npm run format`.
+
+### Where to look
+
+| What | Where |
+|---|---|
+| Spec and milestones | [SPEC.md](SPEC.md), progress log [PROGRESS.md](PROGRESS.md) |
+| Why it is built this way | [docs/decisions.md](docs/decisions.md) (D1-D27) |
+| KPI definitions | [docs/metrics.md](docs/metrics.md) |
+| Query plans (`explain`) | [docs/explain/](docs/explain/) |
+| Dashboards | [docs/metabase.md](docs/metabase.md) |
 
 ## Generate simulated data (M1)
 

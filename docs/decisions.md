@@ -167,3 +167,36 @@
 - **Found by tests:** BSON orders `null` below numbers, so `{$lt: ['$occupancy', 0]}` is true for a null occupancy; the metric-sanity check now guards with `$ne: null`. Group output order from `$group` is not deterministic, so drift findings are sorted before they are stored.
 - **Acceptance** (SPEC 10, M7): seed 42, defects on, default scale: freshness flags `rates:2026-10-30` (the manifest's gap), schema drift names `loyaltyTier`, `categoryId` and `-roomCategoryId` and counts the 658 rejects, reconciliation finds 744 outliers (every sampled id is in the manifest's `beyondTolerance`), completeness finds 419 PMS and 450 channel-only. Defects off, default scale: all 8 checks `pass`. Defects ON gives `warn` overall, never `fail`; volume anomaly has no matching injected defect and passes in both runs.
 - **Small scale is not enough for the acceptance runs:** the generator's gap day (2026-10-30) lies before the small window, and at small scale the channel feed legitimately has a quiet day (freshness warns, correctly by definition). The defects-off acceptance test therefore runs at default scale (about 8 s).
+
+## D25. `npm run demo` owns a separate database and is the one place a drop is allowed (M8)
+
+- The demo always writes to **`hotel_hub_demo`**, never to `MONGO_DB`, and starts with `dropDatabase()`. That makes it repeatable (second run = same counts, test-proven) and fixes the PROGRESS warning that ingesting a different seed into an existing database mixes data.
+- The drop is guarded by `assertDemoDbName`: only `hotel_hub_demo` or `hotel_hub_demo_<suffix>` (tests use a suffix) is accepted; anything else throws before any connection work. Trade-off: you cannot point the demo at another name without editing the regex. That is intended (CLAUDE.md: no drops outside clearly named dev/test commands).
+- The stages run in-process through the same exported functions the CLIs use (`ingestDirectory` was extracted from `ingest/cli.ts` so both share it). Alternative: spawn `npm run ...` child processes, which is closer to what a user types but loses typed results and is slower. The demo prints a stage/time table and the DQ status, and `dq` runs last.
+- Defaults to seed 42 with all defects on, so the DQ board shows the expected warnings; `--defects none` shows the all-pass state. `--scale small` is accepted but its DQ result is not clean (D24).
+
+## D26. Metabase is an opt-in compose profile (M8)
+
+- `docker compose --profile metabase up -d`; a plain `docker compose up -d` starts only MongoDB. Trade-off: one more flag to remember, but the default quick start stays small and fast and Metabase's image is large.
+- Metabase keeps its own settings in an H2 file on a named volume (`metabase_data`). Fine for a local demo; real use would need Postgres for Metabase's application database. Published on host port 3001 because 3000 is the REST API. It reaches MongoDB as `mongo:27017` inside the compose network.
+- Image tag is `latest` for the demo (no pinned version), so a future Metabase release may change menus; the doc names the version it was checked against.
+
+## D27. Canonical model: embed `nightly`, reference guests, integer cents, pre-aggregated metrics (recorded in M8)
+
+These four SPEC 5.2 decisions were implemented in M3-M4 without their own entry; this is the write-up.
+
+- **`nightly[]` is embedded in the reservation.** It is bounded (a stay is rarely over 30 nights), always read with the reservation, and M4 `$unwind`s it to get one row per stay night. Trade-off: a change to one night rewrites the whole document (acceptable: reservations are replaced wholesale by `bulkWrite`, D15), and a cross-reservation query by night needs `$unwind` instead of an index on a separate collection. Alternative: a `reservation_nights` collection, which would index per night but turn every reservation read into a join.
+- **Guests are referenced by `guestId` only.** No name, email or other PII exists anywhere, also in the raw payloads (all data is simulated). Trade-off: no guest-level analysis beyond the id.
+- **Money is integer minor units plus a currency code.** Floats cannot represent 0.1 exactly and sums drift; cents add exactly. The channel's decimal prices are converted once at the boundary (`toCents`, `Math.round(amount * 100)`), and `adr`/`revpar` are rounded to integer cents (D20). Trade-off: every consumer divides by 100 (Metabase, API clients); rounding happens exactly once per derived value.
+- **Metrics are pre-aggregated into `daily_metrics` (and `pickup_snapshots`) instead of computed per API call.** Reads are a keyed lookup (about 5.5k rows for the whole history) instead of an aggregation over 87k stay nights, and Metabase can chart the collection directly. Trade-off: data can be stale until `npm run metrics` runs, late cancellations need a rebuild (hence the `maturing` null rule), and there is one more thing to keep correct. The rebuild is cheap (0.7 s) and idempotent, which is what makes this a good trade at this size.
+
+## Where SPEC section 11's six required decisions live
+
+| Topic                 | Decision                                                                     |
+| --------------------- | ---------------------------------------------------------------------------- |
+| Embed vs reference    | D27 (`nightly` embedded, guests by id)                                       |
+| `$merge` vs on-demand | D27 (why pre-aggregate), D21, D22; D15 (why normalise does not use `$merge`) |
+| Index field order     | D19, D20, D23                                                                |
+| Cents vs floats       | D27, D20                                                                     |
+| Raw/canonical split   | D10, D11, D15                                                                |
+| Matching rules        | D17, D18                                                                     |
